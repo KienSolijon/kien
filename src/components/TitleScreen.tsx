@@ -121,49 +121,14 @@ export function TitleScreen({
 
       {/* Left-third Title Lockup & Actions over negative space */}
       <div className="max-w-md bg-white/95 border border-slate-200 rounded-2xl p-6 md:p-7 shadow-xl pointer-events-auto">
-        <svg
-          viewBox="0 0 360 110"
-          className="w-full h-auto mb-4"
-          aria-label="Snakes and Ladders: Wild"
-        >
-          <rect x="0" y="6" width="360" height="98" rx="14" fill="#0F172A" />
-          <path
-            d="M18 80 C26 52, 46 52, 52 34 C58 18, 72 26, 64 42 C54 60, 36 60, 30 82"
-            fill="none"
-            stroke="#10B981"
-            strokeWidth="8"
-            strokeLinecap="round"
+        <div className="mb-4 rounded-xl overflow-hidden bg-[#0E1622] border border-slate-800/80 shadow-md">
+          <img
+            src="/assets/aistudio/image_2f2dee65.png"
+            alt="Snakes & Ladders: Wild Edition"
+            className="w-full h-auto block select-none"
+            draggable={false}
           />
-          <circle cx="66" cy="24" r="6" fill="#34D399" />
-          <line x1="308" y1="84" x2="326" y2="22" stroke="#F59E0B" strokeWidth="5.5" strokeLinecap="round" />
-          <line x1="324" y1="84" x2="342" y2="22" stroke="#F59E0B" strokeWidth="5.5" strokeLinecap="round" />
-          <line x1="312" y1="70" x2="328" y2="70" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
-          <line x1="317" y1="52" x2="333" y2="52" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
-          <line x1="322" y1="35" x2="338" y2="35" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
-          <text
-            x="188"
-            y="47"
-            textAnchor="middle"
-            fill="#FFFFFF"
-            fontSize="19.5"
-            fontWeight="800"
-            fontFamily="Bricolage Grotesque, sans-serif"
-          >
-            SNAKES &amp; LADDERS
-          </text>
-          <text
-            x="188"
-            y="79"
-            textAnchor="middle"
-            fill="#FACC15"
-            fontSize="21"
-            fontWeight="800"
-            letterSpacing="2.5"
-            fontFamily="Bricolage Grotesque, sans-serif"
-          >
-            WILD EDITION
-          </text>
-        </svg>
+        </div>
 
         <div className="mb-3.5">
           <label htmlFor="player-name-input" className="block text-xs font-semibold text-slate-600 mb-1">

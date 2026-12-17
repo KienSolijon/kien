@@ -120,6 +120,7 @@ interface InternalRoom {
   timers: Set<ReturnType<typeof setTimeout>>;
   lastDisasterAt: number;
   pendingWildCard: { handle: ReturnType<typeof setTimeout>; finalize: () => void } | null;
+  wildCardChainCount: number;
 }
 
 export type BroadcastFn = (roomCode: string, msg: ServerToClientMessage, excludePlayerId?: string) => void;
@@ -281,6 +282,7 @@ export class RoomManager {
       timers: new Set(),
       lastDisasterAt: Date.now(),
       pendingWildCard: null,
+      wildCardChainCount: 0,
     };
 
     this.rooms.set(code, room);
@@ -668,6 +670,7 @@ export class RoomManager {
       room.state.settings.mapTheme = pickRandomMapTheme();
     }
     room.lastDisasterAt = Date.now();
+    room.wildCardChainCount = 0;
     room.state.phase = 'rolling';
     room.state.currentTurnIndex = 0;
     room.state.turnNumber = 1;
@@ -710,6 +713,7 @@ export class RoomManager {
       room.state.settings.mapTheme = pickRandomMapTheme(room.state.settings.mapTheme);
     }
     room.lastDisasterAt = Date.now();
+    room.wildCardChainCount = 0;
     room.state.phase = 'lobby';
     room.state.winnerId = null;
     room.state.lastMove = null;
@@ -762,6 +766,7 @@ export class RoomManager {
   }
 
   private executeDiceValue(room: InternalRoom, active: PlayerState, diceValue: number) {
+    room.wildCardChainCount = 0;
     const moveId = crypto.randomBytes(4).toString('hex');
     const resolution = resolveDiceMove({
       moveId,
@@ -819,29 +824,7 @@ export class RoomManager {
       }
 
       if (resolution.triggersWildCard) {
-        const choices = generateWildCardChoices(
-          room.state.settings.mode,
-          Math.random,
-          room.state.players.length
-        );
-        room.state.phase = 'wild_card';
-        room.state.wildCardSession = {
-          playerId: active.id,
-          tile: active.tile,
-          choices,
-          selectedIndex: null,
-          revealedCard: null,
-          blockedByShield: false,
-          expiresAt: Date.now() + 20_000,
-        };
-        this.pushLog(room, `${active.name} landed on Wild Tile ${active.tile} — choosing 1 of 3 cards!`);
-        this.broadcast(room.state.code, { type: 'room_state', room: room.state });
-
-        if (active.isBot) {
-          this.schedule(room, () => {
-            this.pickWildCard(room.state.code, active.id, crypto.randomInt(0, 3));
-          }, 1400);
-        }
+        this.beginWildCardSession(room, active, false);
         return;
       }
 
@@ -851,6 +834,37 @@ export class RoomManager {
 
       this.finishTurn(room, false);
     }, settleDelay);
+  }
+
+  private beginWildCardSession(room: InternalRoom, player: PlayerState, isChain: boolean) {
+    const choices = generateWildCardChoices(
+      room.state.settings.mode,
+      Math.random,
+      room.state.players.length
+    );
+    room.state.phase = 'wild_card';
+    room.state.wildCardSession = {
+      playerId: player.id,
+      tile: player.tile,
+      choices,
+      selectedIndex: null,
+      revealedCard: null,
+      blockedByShield: false,
+      expiresAt: Date.now() + 20_000,
+    };
+    this.pushLog(
+      room,
+      isChain
+        ? `${player.name} landed on Wild Tile ${player.tile} again — choosing another Wild Card!`
+        : `${player.name} landed on Wild Tile ${player.tile} — choosing 1 of 3 cards!`
+    );
+    this.broadcast(room.state.code, { type: 'room_state', room: room.state });
+
+    if (player.isBot) {
+      this.schedule(room, () => {
+        this.pickWildCard(room.state.code, player.id, crypto.randomInt(0, 3));
+      }, 1400);
+    }
   }
 
   public pickWildCard(code: string, playerId: string, index: number) {
@@ -911,6 +925,7 @@ export class RoomManager {
         if (typeof upd.goldenShields === 'number') target.goldenShields = upd.goldenShields;
       }
 
+      const previousTile = session.tile;
       room.state.wildCardSession = null;
 
       if (outcome.wonPlayerId) {
@@ -955,6 +970,18 @@ export class RoomManager {
             }, 1100);
           }
         }
+        return;
+      }
+
+      if (
+        room.state.settings.mode !== 'classic' &&
+        outcome.move !== null &&
+        player.tile !== previousTile &&
+        room.state.wildTiles.includes(player.tile) &&
+        room.wildCardChainCount < 4
+      ) {
+        room.wildCardChainCount += 1;
+        this.beginWildCardSession(room, player, true);
         return;
       }
 
@@ -1030,6 +1057,18 @@ export class RoomManager {
     room.state.swapTargetSession = null;
     room.state.lastMove = move;
     this.pushLog(room, move.summary);
+
+    if (
+      room.state.settings.mode !== 'classic' &&
+      player.tile !== temp &&
+      room.state.wildTiles.includes(player.tile) &&
+      room.wildCardChainCount < 4
+    ) {
+      room.wildCardChainCount += 1;
+      this.beginWildCardSession(room, player, true);
+      return;
+    }
+
     this.finishTurn(room, false);
   }
 

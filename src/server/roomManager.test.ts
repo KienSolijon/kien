@@ -229,3 +229,65 @@ test('RoomManager dismissWildCard immediately closes revealed Wild Card without 
 
   manager.leaveRoom(created.room.code, created.playerId);
 });
+
+test('RoomManager triggers another Wild Card choice when a -4 card lands player on a Wild Tile', () => {
+  const manager = new RoomManager(() => {}, () => {});
+  const created = manager.createRoom({
+    playerName: 'ChainHost',
+    avatar: DEFAULT_AVATAR,
+    settings: { mode: 'wild', mapTheme: 'summer', isPrivate: true, maxPlayers: 4, turnTimeoutSec: 25 },
+    clientToken: 'tok_wc_chain',
+  });
+  manager.addBot(created.room.code, created.playerId, 1);
+  manager.startMatch(created.room.code, created.playerId);
+  const room = manager.getRoom(created.room.code)!;
+
+  // Player stands on Wild Tile 20, and Tile 16 is also a Wild Tile
+  const host = room.players[0];
+  host.tile = 20;
+  room.wildTiles = [16, 20];
+  room.phase = 'wild_card';
+  room.wildCardSession = {
+    playerId: created.playerId,
+    tile: 20,
+    choices: [
+      WILD_CARD_CATALOG.trap_tile,
+      WILD_CARD_CATALOG.reverse_movement,
+      WILD_CARD_CATALOG.snake_attack,
+    ],
+    selectedIndex: null,
+    revealedCard: null,
+    blockedByShield: false,
+    expiresAt: Date.now() + 20_000,
+  };
+
+  // Pick Trap Tile (-4) -> moves from 20 to 16 (another Wild Tile)
+  manager.pickWildCard(created.room.code, created.playerId, 0);
+  manager.dismissWildCard(created.room.code, created.playerId);
+
+  assert.equal(host.tile, 16);
+  assert.equal(room.phase, 'wild_card');
+  assert.ok(room.wildCardSession);
+  assert.equal(room.wildCardSession?.playerId, created.playerId);
+  assert.equal(room.wildCardSession?.tile, 16);
+  assert.equal(room.wildCardSession?.selectedIndex, null);
+  assert.equal(room.wildCardSession?.revealedCard, null);
+  assert.equal(room.wildCardSession?.choices.length, 3);
+
+  // Follow-up non-moving card finishes the turn cleanly
+  room.wildCardSession!.choices = [
+    WILD_CARD_CATALOG.golden_shield,
+    WILD_CARD_CATALOG.snake_protection,
+    WILD_CARD_CATALOG.extra_turn,
+  ];
+  manager.pickWildCard(created.room.code, created.playerId, 0);
+  manager.dismissWildCard(created.room.code, created.playerId);
+
+  assert.equal(host.tile, 16);
+  assert.equal(room.phase, 'rolling');
+  assert.equal(room.wildCardSession, null);
+  assert.equal(room.currentTurnIndex, 1);
+
+  manager.leaveRoom(created.room.code, created.playerId);
+});
+
