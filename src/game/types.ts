@@ -204,12 +204,75 @@ export interface ChatMessage {
   at: number;
 }
 
+export type FriendStatus = 'offline' | 'menu' | 'lobby' | 'playing';
+
+export interface LeaderboardEntry {
+  accountId: string;
+  displayName: string;
+  friendCode: string;
+  outfitColor: string;
+  wins: number;
+  gamesPlayed: number;
+  online: boolean;
+  updatedAt: number;
+}
+
+export interface FriendEntry {
+  accountId: string;
+  displayName: string;
+  friendCode: string;
+  outfitColor: string;
+  status: FriendStatus;
+  roomCode: string | null;
+  roomPhase: MatchPhase | null;
+}
+
+export interface FriendRequestItem {
+  id: string;
+  fromAccountId: string;
+  fromName: string;
+  fromCode: string;
+  fromColor: string;
+  toAccountId: string;
+  toName: string;
+  toCode: string;
+  createdAt: number;
+}
+
+export interface LobbyInviteItem {
+  id: string;
+  fromAccountId: string;
+  fromName: string;
+  roomCode: string;
+  roomPhase: MatchPhase;
+  mode: GameMode;
+  createdAt: number;
+}
+
+export interface JoinRequestItem {
+  id: string;
+  fromAccountId: string;
+  fromName: string;
+  fromColor: string;
+  roomCode: string;
+  createdAt: number;
+}
+
+export interface SpectatorState {
+  id: string;
+  accountId: string;
+  name: string;
+  outfitColor: string;
+  queuedForNextMatch: boolean;
+}
+
 export interface RoomState {
   code: string;
   hostId: string;
   phase: MatchPhase;
   settings: RoomSettings;
   players: PlayerState[];
+  spectators: SpectatorState[];
   currentTurnIndex: number;
   turnStartedAt: number;
   turnExpiresAt: number;
@@ -234,16 +297,29 @@ export interface PublicRoomListing {
   mode: GameMode;
   playerCount: number;
   maxPlayers: number;
+  spectatorCount: number;
   phase: MatchPhase;
 }
 
 export type ClientToServerMessage =
+  | {
+      type: 'register_presence';
+      accountId: string;
+      displayName: string;
+      friendCode: string;
+      avatar: AvatarConfig;
+      clientToken: string;
+      wins: number;
+      gamesPlayed: number;
+      savedFriendIds?: string[];
+    }
   | {
       type: 'create_room';
       playerName: string;
       avatar: AvatarConfig;
       settings: RoomSettings;
       clientToken: string;
+      accountId?: string;
     }
   | {
       type: 'join_room';
@@ -251,6 +327,20 @@ export type ClientToServerMessage =
       playerName: string;
       avatar: AvatarConfig;
       clientToken: string;
+      accountId?: string;
+    }
+  | {
+      type: 'spectate_room';
+      code: string;
+      playerName: string;
+      avatar: AvatarConfig;
+      clientToken: string;
+      accountId?: string;
+      queueForNext?: boolean;
+    }
+  | {
+      type: 'queue_next_match';
+      queued: boolean;
     }
   | {
       type: 'quick_match';
@@ -260,11 +350,13 @@ export type ClientToServerMessage =
       mapTheme?: MapTheme;
       randomWeather?: boolean;
       clientToken: string;
+      accountId?: string;
     }
   | {
       type: 'reconnect';
       code: string;
       clientToken: string;
+      accountId?: string;
     }
   | {
       type: 'update_avatar';
@@ -330,6 +422,32 @@ export type ClientToServerMessage =
     }
   | {
       type: 'leave_room';
+    }
+  | {
+      type: 'send_friend_request';
+      query: string;
+    }
+  | {
+      type: 'respond_friend_request';
+      requestId: string;
+      accept: boolean;
+    }
+  | {
+      type: 'remove_friend';
+      targetAccountId: string;
+    }
+  | {
+      type: 'send_lobby_invite';
+      targetAccountId: string;
+    }
+  | {
+      type: 'send_join_request';
+      targetAccountId: string;
+    }
+  | {
+      type: 'respond_join_request';
+      requestId: string;
+      accept: boolean;
     };
 
 export type ServerToClientMessage =
@@ -342,6 +460,7 @@ export type ServerToClientMessage =
       playerId: string;
       clientToken: string;
       room: RoomState;
+      isSpectator?: boolean;
     }
   | {
       type: 'room_state';
@@ -366,6 +485,26 @@ export type ServerToClientMessage =
   | {
       type: 'natural_disaster';
       disaster: NaturalDisasterEvent;
+    }
+  | {
+      type: 'social_state';
+      myFriendCode: string;
+      friends: FriendEntry[];
+      incomingFriendRequests: FriendRequestItem[];
+      outgoingFriendRequests: FriendRequestItem[];
+      incomingInvites: LobbyInviteItem[];
+      incomingJoinRequests: JoinRequestItem[];
+      leaderboard: LeaderboardEntry[];
+    }
+  | {
+      type: 'social_notice';
+      level: 'info' | 'success' | 'error';
+      message: string;
+    }
+  | {
+      type: 'join_request_accepted';
+      roomCode: string;
+      asSpectator: boolean;
     }
   | {
       type: 'error';

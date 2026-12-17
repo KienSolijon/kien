@@ -185,6 +185,10 @@ export class GameSceneManager {
   private lastFrameMs = performance.now();
   private elapsed = 0;
   private cameraShake = 0;
+  private currentOceanSpeed = 1.0;
+  private waterOffsetX = 0;
+  private waterOffsetY = 0;
+  private foamPhase = 0;
   private lastHoverCheckMs = 0;
   private nextFireworkAt = 0;
   private celebrationTriggeredForWinner: string | null = null;
@@ -1728,10 +1732,18 @@ export class GameSceneManager {
           cloudInst.setMatrixAt(i, _haloDummy.matrix);
         }
         cloudInst.instanceMatrix.needsUpdate = true;
-        const foamScale = 1 + Math.sin(this.elapsed * (1.6 * themeCfg.oceanSpeed)) * 0.014;
+        const targetOceanSpeed = MAP_THEME_PRESETS[this.targetMapTheme].oceanSpeed;
+        this.currentOceanSpeed = THREE.MathUtils.lerp(
+          this.currentOceanSpeed,
+          targetOceanSpeed,
+          1 - Math.exp(-1.1 * dt)
+        );
+        this.waterOffsetX = (this.waterOffsetX + dt * 0.015 * this.currentOceanSpeed) % 1;
+        this.waterOffsetY = (this.waterOffsetY + dt * 0.008 * this.currentOceanSpeed) % 1;
+        this.foamPhase += dt * 1.6 * this.currentOceanSpeed;
+        const foamScale = 1 + Math.sin(this.foamPhase) * 0.014;
         foamRing.scale.set(foamScale, foamScale, 1);
-        oceanTex.offset.x = (this.elapsed * 0.015 * themeCfg.oceanSpeed) % 1;
-        oceanTex.offset.y = (this.elapsed * 0.008 * themeCfg.oceanSpeed) % 1;
+        oceanTex.offset.set(this.waterOffsetX, this.waterOffsetY);
 
         this.boardVisuals.updateThemeTransition(dt);
         this.weatherRig.update(dt, this.elapsed, () => {

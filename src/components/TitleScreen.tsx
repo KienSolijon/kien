@@ -16,6 +16,8 @@ import {
   Shuffle,
   AlertCircle,
   X,
+  Trophy,
+  Users,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { MapTheme } from '../game/types';
@@ -51,6 +53,9 @@ interface TitleScreenProps {
   onQuickAIPractice: () => void;
   onOpenCustomizer: () => void;
   onOpenShop: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenFriends: () => void;
+  pendingSocialCount?: number;
 }
 
 export function TitleScreen({
@@ -71,6 +76,9 @@ export function TitleScreen({
   onQuickAIPractice,
   onOpenCustomizer,
   onOpenShop,
+  onOpenLeaderboard,
+  onOpenFriends,
+  pendingSocialCount = 0,
 }: TitleScreenProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,6 +98,29 @@ export function TitleScreen({
       {/* Top right coin wallet, Shop button & account link */}
       <div className="flex flex-col items-end gap-2 pointer-events-auto">
         <div className="flex flex-wrap justify-end items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            data-testid="title-leaderboard-btn"
+            className="flex items-center gap-1.5 bg-white/95 hover:bg-white text-slate-900 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-amber-500" />
+            Leaderboard
+          </button>
+          <button
+            type="button"
+            onClick={onOpenFriends}
+            data-testid="title-friends-btn"
+            className="relative flex items-center gap-1.5 bg-white/95 hover:bg-white text-slate-900 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-sky-600" />
+            Friends
+            {pendingSocialCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold font-mono-num">
+                {pendingSocialCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenShop}

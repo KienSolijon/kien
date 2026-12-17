@@ -291,3 +291,163 @@ test('RoomManager triggers another Wild Card choice when a -4 card lands player 
   manager.leaveRoom(created.room.code, created.playerId);
 });
 
+test('RoomManager deduplicates disconnected lobby account when reopened with new clientToken', () => {
+  const manager = new RoomManager(() => {}, () => {});
+  const created = manager.createRoom({
+    playerName: 'Host',
+    avatar: DEFAULT_AVATAR,
+    settings: { mode: 'wild', mapTheme: 'summer', isPrivate: false, maxPlayers: 4, turnTimeoutSec: 25 },
+    clientToken: 'tok_host_dedupe',
+    accountId: 'acc_host_1',
+  });
+
+  const firstJoin = manager.joinRoom({
+    code: created.room.code,
+    playerName: 'Kien',
+    avatar: DEFAULT_AVATAR,
+    clientToken: 'tok_kien_1',
+    accountId: 'acc_kien',
+  });
+  assert.equal(firstJoin.ok, true);
+  if (!firstJoin.ok) return;
+  assert.equal(created.room.players.length, 2);
+
+  // Player accidentally closes browser in lobby
+  manager.handleDisconnect(created.room.code, firstJoin.playerId);
+  assert.equal(created.room.players[1].connected, false);
+
+  // Player reopens with a fresh token under same accountId -> reuses exact same slot (no duplicate!)
+  const reopenJoin = manager.joinRoom({
+    code: created.room.code,
+    playerName: 'Kien',
+    avatar: DEFAULT_AVATAR,
+    clientToken: 'tok_kien_new_tab',
+    accountId: 'acc_kien',
+  });
+  assert.equal(reopenJoin.ok, true);
+  if (!reopenJoin.ok) return;
+  assert.equal(reopenJoin.playerId, firstJoin.playerId);
+  assert.equal(created.room.players.length, 2);
+  assert.equal(created.room.players[1].connected, true);
+
+  manager.leaveRoom(created.room.code, created.playerId);
+});
+
+test('RoomManager supports live spectating, next-match queuing, and automatic promotion on playAgain', () => {
+  const promoted: Array<{ code: string; spectatorId: string; playerId: string }> = [];
+  const manager = new RoomManager(
+    () => {},
+    () => {},
+    {
+      onSpectatorPromoted: (code, spectatorId, playerId) =>
+        promoted.push({ code, spectatorId, playerId }),
+    }
+  );
+  const created = manager.createRoom({
+    playerName: 'Host',
+    avatar: DEFAULT_AVATAR,
+    settings: { mode: 'wild', mapTheme: 'summer', isPrivate: false, maxPlayers: 4, turnTimeoutSec: 25 },
+    clientToken: 'tok_spec_host',
+    accountId: 'acc_spec_host',
+  });
+  manager.addBot(created.room.code, created.playerId, 1);
+  manager.startMatch(created.room.code, created.playerId);
+
+  const spec = manager.spectateRoom({
+    code: created.room.code,
+    playerName: 'Watcher',
+    avatar: DEFAULT_AVATAR,
+    clientToken: 'tok_watcher',
+    accountId: 'acc_watcher',
+    queueForNext: true,
+  });
+  assert.equal(spec.ok, true);
+  if (!spec.ok) return;
+  assert.equal(created.room.spectators.length, 1);
+  assert.equal(created.room.spectators[0].queuedForNextMatch, true);
+
+  const listings = manager.getPublicRooms();
+  assert.equal(listings.some((l) => l.code === created.room.code && l.spectatorCount === 1), true);
+
+  created.room.phase = 'finished';
+  created.room.winnerId = created.playerId;
+  manager.playAgain(created.room.code, created.playerId);
+
+  assert.equal(created.room.spectators.length, 0);
+  assert.equal(promoted.length, 1);
+  assert.equal(
+    created.room.players.some((p) => p.id === promoted[0]?.playerId && p.name === 'Watcher'),
+    true
+  );
+
+  manager.leaveRoom(created.room.code, created.playerId);
+});
+
+test('SocialManager tracks leaderboard wins/matches, friend requests, online status, and mid-match join requests', async () => {
+  const { SocialManager } = await import('./socialManager.ts');
+  const social = new SocialManager({ persistPath: null });
+
+  const alice = social.registerPresence({
+    accountId: 'acc_alice',
+    displayName: 'Alice',
+    friendCode: 'ALICE1',
+    avatar: DEFAULT_AVATAR,
+    wins: 3,
+    gamesPlayed: 5,
+  });
+  const bob = social.registerPresence({
+    accountId: 'acc_bob',
+    displayName: 'Bob',
+    friendCode: 'BOB222',
+    avatar: DEFAULT_AVATAR,
+    wins: 1,
+    gamesPlayed: 4,
+  });
+
+  const reqRes = social.sendFriendRequest(alice.accountId, bob.friendCode);
+  assert.equal(reqRes.ok, true);
+
+  const bobPending = social.buildSocialStateFor(bob.accountId, [], () => undefined);
+  assert.equal(bobPending.incomingFriendRequests.length, 1);
+
+  const accRes = social.respondFriendRequest(
+    bob.accountId,
+    bobPending.incomingFriendRequests[0].id,
+    true
+  );
+  assert.equal(accRes.ok, true);
+
+  const manager = new RoomManager(() => {}, () => {});
+  const created = manager.createRoom({
+    playerName: 'Alice',
+    avatar: DEFAULT_AVATAR,
+    settings: { mode: 'wild', mapTheme: 'summer', isPrivate: true, maxPlayers: 4, turnTimeoutSec: 25 },
+    clientToken: 'tok_a',
+    accountId: 'acc_alice',
+  });
+  manager.addBot(created.room.code, created.playerId, 1);
+  manager.startMatch(created.room.code, created.playerId);
+
+  const live = [
+    { accountId: 'acc_alice', clientToken: 'tok_a', roomCode: created.room.code, playerId: created.playerId },
+    { accountId: 'acc_bob', clientToken: 'tok_b', roomCode: null, playerId: null },
+  ];
+
+  const bobState = social.buildSocialStateFor('acc_bob', live, (c) => manager.getRoom(c));
+  assert.equal(bobState.friends.length, 1);
+  assert.equal(bobState.friends[0].status, 'playing');
+  assert.equal(bobState.friends[0].roomCode, created.room.code);
+  assert.equal(bobState.leaderboard[0].accountId, 'acc_alice');
+  assert.equal(bobState.leaderboard[0].wins, 3);
+  assert.equal(bobState.leaderboard[0].gamesPlayed, 5);
+
+  // Mid-match join request + accept
+  const jr = social.addJoinRequest('acc_bob', 'acc_alice', created.room.code);
+  assert.equal(jr.ok, true);
+  if (!jr.ok) return;
+  const popped = social.popJoinRequest('acc_alice', jr.request.id);
+  assert.ok(popped);
+  assert.equal(popped?.fromAccountId, 'acc_bob');
+
+  manager.leaveRoom(created.room.code, created.playerId);
+});

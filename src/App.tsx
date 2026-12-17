@@ -1,8 +1,10 @@
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { CustomizerModal } from './components/CustomizerModal';
+import { FriendsModal } from './components/FriendsModal';
 import { GameHud } from './components/GameHud';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import { RoomFinderModal } from './components/RoomFinderModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -11,8 +13,15 @@ import {
   purchaseCoinSkin,
   type SkinCategory,
 } from './game/shopCatalog';
-import type { AvatarConfig, GameMode, MapTheme, RoomSettings } from './game/types';
+import type {
+  AvatarConfig,
+  GameMode,
+  LeaderboardEntry,
+  MapTheme,
+  RoomSettings,
+} from './game/types';
 import {
+  fetchFirestoreLeaderboard,
   loadLocalProfile,
   loadOrCreateUserProfile,
   recordMatchHistory,
@@ -22,9 +31,10 @@ import {
   signInWithGoogle,
   signOutAccount,
   subscribeAuth,
+  syncLeaderboardEntry,
   type UserProfileData,
 } from './services/firebaseClient';
-import { useMultiplayer } from './services/useMultiplayer';
+import { getOrCreateGuestAccountId, useMultiplayer } from './services/useMultiplayer';
 import { GameSceneManager, type CameraPreset } from './three/GameSceneManager';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -58,10 +68,13 @@ type AppScreenState = 'title' | 'lobby' | 'playing' | 'paused' | 'gameover';
 
 function MainApp() {
   const initialLocal = useRef(loadLocalProfile());
+  const guestAccountIdRef = useRef(getOrCreateGuestAccountId());
   const [playerName, setPlayerName] = useState(initialLocal.current.displayName);
   const [avatar, setAvatar] = useState<AvatarConfig>(initialLocal.current.avatar);
   const [coins, setCoins] = useState<number>(initialLocal.current.coins);
   const [unlockedSkins, setUnlockedSkins] = useState<string[]>(initialLocal.current.unlockedSkins);
+  const [wins, setWins] = useState<number>(initialLocal.current.wins);
+  const [gamesPlayed, setGamesPlayed] = useState<number>(initialLocal.current.gamesPlayed);
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -73,6 +86,18 @@ function MainApp() {
   });
   const [showCustomizer, setShowCustomizer] = useState(false);
   const [customizerTab, setCustomizerTab] = useState<'shop' | 'studio'>('studio');
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showFriends, setShowFriends] = useState(false);
+  const [firestoreLeaderboard, setFirestoreLeaderboard] = useState<
+    Array<{
+      accountId: string;
+      displayName: string;
+      outfitColor: string;
+      wins: number;
+      gamesPlayed: number;
+    }>
+  >([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [mapTheme, setMapTheme] = useState<MapTheme>('summer');
   const [randomWeather, setRandomWeather] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -85,17 +110,32 @@ function MainApp() {
   const pendingBotsRef = useRef<number>(0);
   const recordedMatchKeyRef = useRef<string>('');
 
-  const mp = useMultiplayer({
-    onDiceRolled: (pid, diceValue, move) => {
-      sceneRef.current?.triggerDiceRoll(pid, diceValue, move);
+  const accountId = user?.uid ?? guestAccountIdRef.current;
+  const presence = useMemo(
+    () => ({
+      accountId,
+      displayName: playerName,
+      avatar,
+      wins,
+      gamesPlayed,
+    }),
+    [accountId, playerName, avatar, wins, gamesPlayed]
+  );
+
+  const mp = useMultiplayer(
+    {
+      onDiceRolled: (pid, diceValue, move) => {
+        sceneRef.current?.triggerDiceRoll(pid, diceValue, move);
+      },
+      onWildCardRevealed: (_pid, selectedIndex, card, blockedByShield) => {
+        sceneRef.current?.triggerWildCardReveal(selectedIndex, card, blockedByShield);
+      },
+      onNaturalDisaster: (disaster) => {
+        sceneRef.current?.triggerNaturalDisaster(disaster);
+      },
     },
-    onWildCardRevealed: (_pid, selectedIndex, card, blockedByShield) => {
-      sceneRef.current?.triggerWildCardReveal(selectedIndex, card, blockedByShield);
-    },
-    onNaturalDisaster: (disaster) => {
-      sceneRef.current?.triggerNaturalDisaster(disaster);
-    },
-  });
+    presence
+  );
 
   // Subscribe to Firebase Auth & load persistent avatar profile
   useEffect(() => {
@@ -109,7 +149,21 @@ function MainApp() {
           setAvatar(profile.avatar);
           setCoins(profile.coins);
           setUnlockedSkins(profile.unlockedSkins);
-          saveLocalProfile(profile.displayName, profile.avatar, profile.coins, profile.unlockedSkins);
+          const mergedWins = Math.max(profile.wins, wins);
+          const mergedGames = Math.max(profile.gamesPlayed, gamesPlayed);
+          setWins(mergedWins);
+          setGamesPlayed(mergedGames);
+          saveLocalProfile(profile.displayName, profile.avatar, profile.coins, profile.unlockedSkins, {
+            wins: mergedWins,
+            gamesPlayed: mergedGames,
+          });
+          void syncLeaderboardEntry(
+            authUser,
+            profile.displayName,
+            profile.avatar.outfitColor,
+            mergedWins,
+            mergedGames
+          ).catch(() => {});
         } catch {
           // handled by handleFirestoreError logging
         }
@@ -158,22 +212,28 @@ function MainApp() {
     document.body.dataset.state = appScreen;
   }, [appScreen]);
 
-  // Award +1,000 Coins from Tile 100 Treasure Chest & record match history once
+  // Award +1,000 Coins from Tile 100 Treasure Chest & record match stats once (skip if spectating)
   useEffect(() => {
-    if (mp.room?.phase === 'finished' && mp.room.winnerId && mp.playerId) {
+    if (mp.room?.phase === 'finished' && mp.room.winnerId && mp.playerId && !mp.isSpectator) {
       const key = `${mp.room.code}:${mp.room.turnNumber}:${mp.room.winnerId}`;
       if (recordedMatchKeyRef.current === key) return;
       recordedMatchKeyRef.current = key;
 
       const won = mp.room.winnerId === mp.playerId;
       const earned = won ? WIN_CHEST_COINS : 0;
+      const nextWins = wins + (won ? 1 : 0);
+      const nextGames = gamesPlayed + 1;
+      const nextCoins = coins + earned;
+
+      setWins(nextWins);
+      setGamesPlayed(nextGames);
       if (earned > 0) {
-        setCoins((prev) => {
-          const nextCoins = prev + earned;
-          saveLocalProfile(playerName, avatar, nextCoins, unlockedSkins);
-          return nextCoins;
-        });
+        setCoins(nextCoins);
       }
+      saveLocalProfile(playerName, avatar, nextCoins, unlockedSkins, {
+        wins: nextWins,
+        gamesPlayed: nextGames,
+      });
 
       if (user) {
         const sorted = [...mp.room.players].sort((a, b) => b.tile - a.tile);
@@ -192,9 +252,73 @@ function MainApp() {
           userProfile,
           earned
         ).catch(() => {});
+        void syncLeaderboardEntry(
+          user,
+          playerName,
+          avatar.outfitColor,
+          nextWins,
+          nextGames
+        ).catch(() => {});
       }
     }
-  }, [mp.room, mp.playerId, user, userProfile, playerName, avatar, unlockedSkins]);
+  }, [mp.room, mp.playerId, mp.isSpectator, user, userProfile, playerName, avatar, unlockedSkins, coins, wins, gamesPlayed]);
+
+  const refreshServerLeaderboard = mp.refreshLeaderboard;
+  const refreshAllLeaderboards = useCallback(() => {
+    refreshServerLeaderboard();
+    setLeaderboardLoading(true);
+    void fetchFirestoreLeaderboard()
+      .then((rows) => setFirestoreLeaderboard(rows))
+      .catch(() => {})
+      .finally(() => setLeaderboardLoading(false));
+  }, [refreshServerLeaderboard]);
+
+  useEffect(() => {
+    if (showLeaderboard) {
+      refreshAllLeaderboards();
+    }
+  }, [showLeaderboard, refreshAllLeaderboards]);
+
+  const mergedLeaderboard = useMemo<LeaderboardEntry[]>(() => {
+    const byId = new Map<string, LeaderboardEntry>();
+    for (const row of mp.socialState.leaderboard) {
+      byId.set(row.accountId, { ...row });
+    }
+    for (const fRow of firestoreLeaderboard) {
+      const existing = byId.get(fRow.accountId);
+      if (existing) {
+        existing.wins = Math.max(existing.wins, fRow.wins);
+        existing.gamesPlayed = Math.max(existing.gamesPlayed, fRow.gamesPlayed);
+      } else {
+        byId.set(fRow.accountId, {
+          accountId: fRow.accountId,
+          displayName: fRow.displayName,
+          friendCode: '',
+          outfitColor: fRow.outfitColor,
+          wins: fRow.wins,
+          gamesPlayed: fRow.gamesPlayed,
+          online: fRow.accountId === accountId,
+          updatedAt: Date.now(),
+        });
+      }
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        b.wins - a.wins ||
+        b.gamesPlayed - a.gamesPlayed ||
+        Number(b.online) - Number(a.online)
+    );
+  }, [mp.socialState.leaderboard, firestoreLeaderboard, accountId]);
+
+  const pendingSocialCount =
+    mp.socialState.incomingFriendRequests.length +
+    mp.socialState.incomingInvites.length +
+    mp.socialState.incomingJoinRequests.length;
+
+  const isLocalQueuedSpectator = Boolean(
+    mp.isSpectator &&
+      mp.room?.spectators.find((s) => s.id === mp.playerId)?.queuedForNextMatch
+  );
 
   const pickWildCardRef = useRef(mp.pickWildCard);
   const moveLobbyRef = useRef(mp.moveLobby);
@@ -232,24 +356,27 @@ function MainApp() {
   }, [mapTheme]);
 
   useEffect(() => {
-    sceneRef.current?.setSuspended(showCustomizer);
-  }, [showCustomizer]);
+    sceneRef.current?.setSuspended(showCustomizer || showLeaderboard || showFriends);
+  }, [showCustomizer, showLeaderboard, showFriends]);
 
   const handleSaveAvatar = useCallback(
     (nextAvatar: AvatarConfig, nextName: string) => {
       soundEngine.playClick();
       setAvatar(nextAvatar);
       setPlayerName(nextName);
-      saveLocalProfile(nextName, nextAvatar, coins, unlockedSkins);
-      if (mp.room) {
+      saveLocalProfile(nextName, nextAvatar, coins, unlockedSkins, { wins, gamesPlayed });
+      if (mp.room && !mp.isSpectator) {
         mp.updateAvatar(nextAvatar, nextName);
       }
       if (user) {
         void saveUserProfile(user, nextName, nextAvatar, { coins, unlockedSkins }).catch(() => {});
+        void syncLeaderboardEntry(user, nextName, nextAvatar.outfitColor, wins, gamesPlayed).catch(
+          () => {}
+        );
       }
       setShowCustomizer(false);
     },
-    [mp, user, coins, unlockedSkins]
+    [mp, user, coins, unlockedSkins, wins, gamesPlayed]
   );
 
   const handlePurchaseCoinSkin = useCallback(
@@ -382,6 +509,15 @@ function MainApp() {
           onQuickAIPractice={() => handleQuickAIPractice('wild', 3, mapTheme, randomWeather)}
           onOpenCustomizer={() => openCustomizer('studio')}
           onOpenShop={() => openCustomizer('shop')}
+          onOpenLeaderboard={() => {
+            soundEngine.playClick();
+            setShowLeaderboard(true);
+          }}
+          onOpenFriends={() => {
+            soundEngine.playClick();
+            setShowFriends(true);
+          }}
+          pendingSocialCount={pendingSocialCount}
         />
       )}
 
@@ -407,6 +543,10 @@ function MainApp() {
             soundEngine.playClick();
             mp.joinRoom(code, playerName, avatar);
           }}
+          onSpectateRoom={(code) => {
+            soundEngine.playClick();
+            mp.spectateRoom(code, playerName, avatar, false);
+          }}
           onQuickMatch={(mode, selectedMap, useRandom) => {
             soundEngine.playClick();
             mp.quickMatch(playerName, avatar, mode, selectedMap, useRandom);
@@ -414,6 +554,15 @@ function MainApp() {
           onStartAIPractice={handleQuickAIPractice}
           onOpenCustomizer={() => openCustomizer('studio')}
           onOpenShop={() => openCustomizer('shop')}
+          onOpenLeaderboard={() => {
+            soundEngine.playClick();
+            setShowLeaderboard(true);
+          }}
+          onOpenFriends={() => {
+            soundEngine.playClick();
+            setShowFriends(true);
+          }}
+          pendingSocialCount={pendingSocialCount}
           onBackToTitle={() => {
             soundEngine.playClick();
             setInHub(false);
@@ -425,6 +574,7 @@ function MainApp() {
         <LobbyOverlay
           room={mp.room}
           playerId={mp.playerId}
+          isSpectator={mp.isSpectator}
           onToggleReady={() => {
             soundEngine.playClick();
             mp.toggleReady();
@@ -441,6 +591,15 @@ function MainApp() {
           onSendChat={mp.sendChat}
           onOpenCustomizer={() => openCustomizer('studio')}
           onOpenShop={() => openCustomizer('shop')}
+          onOpenLeaderboard={() => {
+            soundEngine.playClick();
+            setShowLeaderboard(true);
+          }}
+          onOpenFriends={() => {
+            soundEngine.playClick();
+            setShowFriends(true);
+          }}
+          pendingSocialCount={pendingSocialCount}
           onLeaveRoom={() => {
             soundEngine.playClick();
             mp.leaveRoom();
@@ -454,6 +613,8 @@ function MainApp() {
           <GameHud
             room={mp.room}
             playerId={mp.playerId}
+            isSpectator={mp.isSpectator}
+            queuedForNext={isLocalQueuedSpectator}
             isPaused={isPaused}
             muted={muted}
             cameraPreset={cameraPreset}
@@ -473,12 +634,25 @@ function MainApp() {
               soundEngine.playClick();
               mp.pickSwapTarget(targetId);
             }}
+            onToggleQueueNext={(queued) => {
+              soundEngine.playClick();
+              mp.queueNextMatch(queued);
+            }}
             onSendEmote={handleSendEmote}
             onSendChat={mp.sendChat}
             onToggleMute={handleToggleMute}
             onTogglePause={() => setIsPaused((p) => !p)}
             onCycleCamera={handleCycleCamera}
             onOpenShop={() => openCustomizer('shop')}
+            onOpenLeaderboard={() => {
+              soundEngine.playClick();
+              setShowLeaderboard(true);
+            }}
+            onOpenFriends={() => {
+              soundEngine.playClick();
+              setShowFriends(true);
+            }}
+            pendingSocialCount={pendingSocialCount}
             onPlayAgain={() => {
               soundEngine.playClick();
               mp.playAgain();
@@ -492,6 +666,109 @@ function MainApp() {
           />
         )}
 
+      {/* Non-intrusive live toast for mid-match Join Requests / Invites / Social feedback */}
+      {!showFriends &&
+        (mp.socialState.incomingJoinRequests.length > 0 ||
+          mp.socialState.incomingInvites.length > 0 ||
+          mp.socialNotice) && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 max-w-md w-[92vw] pointer-events-none">
+            {mp.socialState.incomingJoinRequests[0] && (
+              <div className="pointer-events-auto w-full bg-slate-950 text-white border border-amber-400 rounded-xl px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
+                <div className="text-xs truncate">
+                  <strong className="text-amber-300">
+                    {mp.socialState.incomingJoinRequests[0].fromName}
+                  </strong>{' '}
+                  wants to join room{' '}
+                  <span className="font-mono-num font-bold">
+                    {mp.socialState.incomingJoinRequests[0].roomCode}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mp.respondJoinRequest(mp.socialState.incomingJoinRequests[0].id, true)
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mp.respondJoinRequest(mp.socialState.incomingJoinRequests[0].id, false)
+                    }
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mp.socialState.incomingInvites[0] && (
+              <div className="pointer-events-auto w-full bg-slate-950 text-white border border-sky-400 rounded-xl px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
+                <div className="text-xs truncate">
+                  Invite from{' '}
+                  <strong className="text-sky-300">{mp.socialState.incomingInvites[0].fromName}</strong>{' '}
+                  · Room{' '}
+                  <span className="font-mono-num font-bold">
+                    {mp.socialState.incomingInvites[0].roomCode}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const inv = mp.socialState.incomingInvites[0];
+                      mp.dismissInvite(inv.id);
+                      if (inv.roomPhase === 'lobby') {
+                        mp.joinRoom(inv.roomCode, playerName, avatar);
+                      } else {
+                        mp.spectateRoom(inv.roomCode, playerName, avatar, true);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+                  >
+                    {mp.socialState.incomingInvites[0].roomPhase === 'lobby' ? 'Join' : 'Spectate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mp.dismissInvite(mp.socialState.incomingInvites[0].id)}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+      {mp.socialNotice && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-auto max-w-md w-[92vw] flex justify-center">
+          <div
+            role="status"
+            className={`rounded-xl px-4 py-2 shadow-lg flex items-center gap-3 text-xs font-semibold border ${
+              mp.socialNotice.level === 'error'
+                ? 'bg-rose-950 text-rose-100 border-rose-400'
+                : mp.socialNotice.level === 'success'
+                ? 'bg-emerald-950 text-emerald-100 border-emerald-400'
+                : 'bg-slate-900 text-white border-slate-700'
+            }`}
+          >
+            <span>{mp.socialNotice.message}</span>
+            <button
+              type="button"
+              onClick={mp.dismissSocialNotice}
+              className="text-slate-300 hover:text-white font-bold cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {showCustomizer && (
         <CustomizerModal
           avatar={avatar}
@@ -502,6 +779,40 @@ function MainApp() {
           onPurchaseCoinSkin={handlePurchaseCoinSkin}
           onSave={handleSaveAvatar}
           onClose={() => setShowCustomizer(false)}
+        />
+      )}
+
+      {showLeaderboard && (
+        <LeaderboardModal
+          entries={mergedLeaderboard}
+          currentAccountId={accountId}
+          loading={leaderboardLoading}
+          onRefresh={refreshAllLeaderboards}
+          onClose={() => setShowLeaderboard(false)}
+        />
+      )}
+
+      {showFriends && (
+        <FriendsModal
+          myFriendCode={mp.socialState.myFriendCode}
+          currentRoomCode={mp.room?.code ?? null}
+          friends={mp.socialState.friends}
+          incomingFriendRequests={mp.socialState.incomingFriendRequests}
+          outgoingFriendRequests={mp.socialState.outgoingFriendRequests}
+          incomingInvites={mp.socialState.incomingInvites}
+          incomingJoinRequests={mp.socialState.incomingJoinRequests}
+          onSendFriendRequest={mp.sendFriendRequest}
+          onRespondFriendRequest={mp.respondFriendRequest}
+          onRemoveFriend={mp.removeFriend}
+          onInviteFriend={mp.sendLobbyInvite}
+          onRequestJoinFriend={mp.sendJoinRequest}
+          onRespondJoinRequest={mp.respondJoinRequest}
+          onJoinRoom={(code) => mp.joinRoom(code, playerName, avatar)}
+          onSpectateRoom={(code, queueForNext = false) =>
+            mp.spectateRoom(code, playerName, avatar, queueForNext)
+          }
+          onDismissInvite={mp.dismissInvite}
+          onClose={() => setShowFriends(false)}
         />
       )}
     </div>

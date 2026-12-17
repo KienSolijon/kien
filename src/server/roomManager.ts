@@ -23,6 +23,7 @@ import {
   type RoomSettings,
   type RoomState,
   type ServerToClientMessage,
+  type SpectatorState,
 } from '../game/types.ts';
 import { generateWildCardChoices } from '../game/wildCards.ts';
 
@@ -112,11 +113,22 @@ export const NATURAL_DISASTER_INTERVAL_MS = 3 * 60 * 1000;
 
 interface InternalPlayer extends PlayerState {
   clientToken: string;
+  accountId?: string;
+}
+
+interface InternalSpectator extends SpectatorState {
+  clientToken: string;
+  avatar: AvatarConfig;
 }
 
 interface InternalRoom {
   state: RoomState;
   tokens: Map<string, string>; // clientToken -> playerId
+  accounts: Map<string, string>; // accountId -> playerId
+  playerAccounts: Map<string, string>; // playerId -> accountId
+  spectatorTokens: Map<string, string>; // clientToken -> spectatorId
+  spectatorDetails: Map<string, InternalSpectator>;
+  lobbyGraceTimers: Map<string, ReturnType<typeof setTimeout>>;
   timers: Set<ReturnType<typeof setTimeout>>;
   lastDisasterAt: number;
   pendingWildCard: { handle: ReturnType<typeof setTimeout>; finalize: () => void } | null;
@@ -125,17 +137,35 @@ interface InternalRoom {
 
 export type BroadcastFn = (roomCode: string, msg: ServerToClientMessage, excludePlayerId?: string) => void;
 export type SendToPlayerFn = (roomCode: string, playerId: string, msg: ServerToClientMessage) => void;
+export type MatchFinishedFn = (
+  room: RoomState,
+  players: Array<{ id: string; accountId?: string; name: string; isBot: boolean; outfitColor: string }>,
+  winnerId: string
+) => void;
+export type SpectatorPromotedFn = (
+  roomCode: string,
+  oldSpectatorId: string,
+  newPlayerId: string,
+  clientToken: string,
+  room: RoomState
+) => void;
 
 export class RoomManager {
   private rooms = new Map<string, InternalRoom>();
   private broadcast: BroadcastFn;
   private sendToPlayer: SendToPlayerFn;
   private disasterIntervalMs: number;
+  private onMatchFinished?: MatchFinishedFn;
+  private onSpectatorPromoted?: SpectatorPromotedFn;
 
   constructor(
     broadcast: BroadcastFn,
     sendToPlayer: SendToPlayerFn,
-    options?: { disasterIntervalMs?: number }
+    options?: {
+      disasterIntervalMs?: number;
+      onMatchFinished?: MatchFinishedFn;
+      onSpectatorPromoted?: SpectatorPromotedFn;
+    }
   ) {
     this.broadcast = broadcast;
     this.sendToPlayer = sendToPlayer;
@@ -143,6 +173,8 @@ export class RoomManager {
       1000,
       options?.disasterIntervalMs ?? NATURAL_DISASTER_INTERVAL_MS
     );
+    this.onMatchFinished = options?.onMatchFinished;
+    this.onSpectatorPromoted = options?.onSpectatorPromoted;
   }
 
   private generateCode(): string {
@@ -178,7 +210,17 @@ export class RoomManager {
   private clearTimers(room: InternalRoom) {
     for (const t of room.timers) clearTimeout(t);
     room.timers.clear();
+    for (const t of room.lobbyGraceTimers.values()) clearTimeout(t);
+    room.lobbyGraceTimers.clear();
     room.pendingWildCard = null;
+  }
+
+  private clearLobbyGrace(room: InternalRoom, playerId: string) {
+    const t = room.lobbyGraceTimers.get(playerId);
+    if (t) {
+      clearTimeout(t);
+      room.lobbyGraceTimers.delete(playerId);
+    }
   }
 
   private schedule(room: InternalRoom, fn: () => void, ms: number): ReturnType<typeof setTimeout> {
@@ -195,7 +237,8 @@ export class RoomManager {
   public getPublicRooms(): PublicRoomListing[] {
     const list: PublicRoomListing[] = [];
     for (const { state } of this.rooms.values()) {
-      if (!state.settings.isPrivate && state.phase === 'lobby' && state.players.length < state.settings.maxPlayers) {
+      if (!state.settings.isPrivate && state.phase !== 'finished') {
+        if (state.phase === 'lobby' && state.players.length >= state.settings.maxPlayers) continue;
         const host = state.players.find((p) => p.id === state.hostId);
         list.push({
           code: state.code,
@@ -203,6 +246,7 @@ export class RoomManager {
           mode: state.settings.mode,
           playerCount: state.players.length,
           maxPlayers: state.settings.maxPlayers,
+          spectatorCount: state.spectators.length,
           phase: state.phase,
         });
       }
@@ -215,6 +259,7 @@ export class RoomManager {
     avatar: AvatarConfig;
     settings: Partial<RoomSettings>;
     clientToken: string;
+    accountId?: string;
   }): { playerId: string; clientToken: string; room: RoomState } {
     const code = this.generateCode();
     const playerId = `p_${crypto.randomBytes(5).toString('hex')}`;
@@ -231,6 +276,7 @@ export class RoomManager {
     const host: InternalPlayer = {
       id: playerId,
       clientToken: token,
+      accountId: args.accountId,
       name: this.sanitizeName(args.playerName),
       slotIndex: 0,
       isBot: false,
@@ -261,6 +307,7 @@ export class RoomManager {
           turnTimeoutSec,
         },
         players: [this.toPublicPlayer(host)],
+        spectators: [],
         currentTurnIndex: 0,
         turnStartedAt: Date.now(),
         turnExpiresAt: Date.now() + turnTimeoutSec * 1000,
@@ -279,6 +326,11 @@ export class RoomManager {
         eventLog: [`${host.name} opened room ${code}.`],
       },
       tokens: new Map([[token, playerId]]),
+      accounts: args.accountId ? new Map([[args.accountId, playerId]]) : new Map(),
+      playerAccounts: args.accountId ? new Map([[playerId, args.accountId]]) : new Map(),
+      spectatorTokens: new Map(),
+      spectatorDetails: new Map(),
+      lobbyGraceTimers: new Map(),
       timers: new Set(),
       lastDisasterAt: Date.now(),
       pendingWildCard: null,
@@ -290,8 +342,19 @@ export class RoomManager {
   }
 
   private toPublicPlayer(p: InternalPlayer): PlayerState {
-    const { clientToken: _ignored, ...rest } = p;
+    const { clientToken: _ignored, accountId: _ignoredAcc, ...rest } = p;
     return rest;
+  }
+
+  private removeSpectatorInternal(room: InternalRoom, spectatorId: string): boolean {
+    const idx = room.state.spectators.findIndex((s) => s.id === spectatorId);
+    if (idx === -1) return false;
+    room.state.spectators.splice(idx, 1);
+    room.spectatorDetails.delete(spectatorId);
+    for (const [tok, sid] of room.spectatorTokens.entries()) {
+      if (sid === spectatorId) room.spectatorTokens.delete(tok);
+    }
+    return true;
   }
 
   public joinRoom(args: {
@@ -299,6 +362,7 @@ export class RoomManager {
     playerName: string;
     avatar: AvatarConfig;
     clientToken: string;
+    accountId?: string;
   }): { ok: true; playerId: string; clientToken: string; room: RoomState } | { ok: false; error: string } {
     const cleanCode = (args.code || '').trim().toUpperCase();
     const room = this.rooms.get(cleanCode);
@@ -306,25 +370,63 @@ export class RoomManager {
       return { ok: false, error: `Room "${cleanCode}" was not found.` };
     }
 
-    // Check if clientToken belongs to an existing player (reconnection)
+    const token = args.clientToken || crypto.randomBytes(12).toString('hex');
+    const cleanName = this.sanitizeName(args.playerName);
+
+    // Helper to cleanly reclaim an existing player slot without creating duplicates
+    const reclaimPlayer = (existingPlayer: PlayerState): { ok: true; playerId: string; clientToken: string; room: RoomState } => {
+      this.clearLobbyGrace(room, existingPlayer.id);
+      room.tokens.set(token, existingPlayer.id);
+      if (args.accountId) {
+        room.accounts.set(args.accountId, existingPlayer.id);
+        room.playerAccounts.set(existingPlayer.id, args.accountId);
+      }
+      existingPlayer.connected = true;
+      existingPlayer.inactiveStrikes = 0;
+      if (room.state.phase === 'lobby') {
+        existingPlayer.avatar = { ...DEFAULT_AVATAR, ...args.avatar };
+        existingPlayer.name = cleanName;
+      }
+      this.pushLog(room, `${existingPlayer.name} reconnected.`);
+      this.broadcast(cleanCode, { type: 'room_state', room: room.state }, existingPlayer.id);
+      return { ok: true, playerId: existingPlayer.id, clientToken: token, room: room.state };
+    };
+
+    // 1. Reconnect by clientToken
     if (args.clientToken && room.tokens.has(args.clientToken)) {
       const existingId = room.tokens.get(args.clientToken)!;
       const existingPlayer = room.state.players.find((p) => p.id === existingId);
-      if (existingPlayer) {
-        existingPlayer.connected = true;
-        existingPlayer.inactiveStrikes = 0;
-        this.pushLog(room, `${existingPlayer.name} reconnected.`);
-        this.broadcast(cleanCode, { type: 'room_state', room: room.state }, existingId);
-        return { ok: true, playerId: existingId, clientToken: args.clientToken, room: room.state };
+      if (existingPlayer) return reclaimPlayer(existingPlayer);
+    }
+
+    // 2. Reconnect by signed-in / persistent accountId (prevents duplicate accounts on reopen!)
+    if (args.accountId && room.accounts.has(args.accountId)) {
+      const existingId = room.accounts.get(args.accountId)!;
+      const existingPlayer = room.state.players.find((p) => p.id === existingId);
+      if (existingPlayer) return reclaimPlayer(existingPlayer);
+    }
+
+    // 3. In lobby, reclaim any disconnected human slot with matching name so accidental exit + reopen never creates 2 accounts
+    if (room.state.phase === 'lobby') {
+      const disconnectedSameName = room.state.players.find(
+        (p) => !p.isBot && !p.connected && p.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (disconnectedSameName) {
+        return reclaimPlayer(disconnectedSameName);
       }
     }
 
     if (room.state.phase !== 'lobby') {
-      return { ok: false, error: 'Match already in progress. Only existing players can reconnect.' };
+      return { ok: false, error: 'Match already in progress. Use Spectate to watch or wait for the next match.' };
     }
 
     if (room.state.players.length >= room.state.settings.maxPlayers) {
       return { ok: false, error: 'This room is full (max players reached).' };
+    }
+
+    // If they were spectating this room, promote out of spectators list
+    if (args.clientToken && room.spectatorTokens.has(args.clientToken)) {
+      this.removeSpectatorInternal(room, room.spectatorTokens.get(args.clientToken)!);
     }
 
     const usedSlots = new Set(room.state.players.map((p) => p.slotIndex));
@@ -332,11 +434,9 @@ export class RoomManager {
     while (usedSlots.has(slotIndex) && slotIndex < 10) slotIndex++;
 
     const playerId = `p_${crypto.randomBytes(5).toString('hex')}`;
-    const token = args.clientToken || crypto.randomBytes(12).toString('hex');
-
     const joined: PlayerState = {
       id: playerId,
-      name: this.sanitizeName(args.playerName),
+      name: cleanName,
       slotIndex,
       isBot: false,
       isHost: false,
@@ -352,11 +452,112 @@ export class RoomManager {
     };
 
     room.tokens.set(token, playerId);
+    if (args.accountId) {
+      room.accounts.set(args.accountId, playerId);
+      room.playerAccounts.set(playerId, args.accountId);
+    }
     room.state.players.push(joined);
     this.pushLog(room, `${joined.name} joined the lobby.`);
     this.broadcast(cleanCode, { type: 'room_state', room: room.state }, playerId);
 
     return { ok: true, playerId, clientToken: token, room: room.state };
+  }
+
+  public spectateRoom(args: {
+    code: string;
+    playerName: string;
+    avatar: AvatarConfig;
+    clientToken: string;
+    accountId?: string;
+    queueForNext?: boolean;
+  }):
+    | { ok: true; playerId: string; clientToken: string; room: RoomState; isSpectator: boolean }
+    | { ok: false; error: string } {
+    const cleanCode = (args.code || '').trim().toUpperCase();
+    const room = this.rooms.get(cleanCode);
+    if (!room) {
+      return { ok: false, error: `Room "${cleanCode}" was not found.` };
+    }
+
+    const token = args.clientToken || crypto.randomBytes(12).toString('hex');
+    const cleanName = this.sanitizeName(args.playerName);
+    const accountId = args.accountId || token;
+
+    // If already a player in this room, reconnect them as player instead of duplicating as spectator
+    if (
+      (args.clientToken && room.tokens.has(args.clientToken)) ||
+      (args.accountId && room.accounts.has(args.accountId))
+    ) {
+      const rejoined = this.joinRoom({
+        code: cleanCode,
+        playerName: cleanName,
+        avatar: args.avatar,
+        clientToken: token,
+        accountId: args.accountId,
+      });
+      if (rejoined.ok) {
+        return { ...rejoined, isSpectator: false };
+      }
+    }
+
+    // Deduplicate existing spectator slot for this token/account
+    const existingSpec = room.state.spectators.find(
+      (s) => s.id === room.spectatorTokens.get(token) || s.accountId === accountId
+    );
+    if (existingSpec) {
+      existingSpec.name = cleanName;
+      existingSpec.outfitColor = args.avatar.outfitColor || existingSpec.outfitColor;
+      if (typeof args.queueForNext === 'boolean') {
+        existingSpec.queuedForNextMatch = args.queueForNext;
+      }
+      room.spectatorTokens.set(token, existingSpec.id);
+      const det = room.spectatorDetails.get(existingSpec.id);
+      if (det) {
+        det.clientToken = token;
+        det.avatar = { ...DEFAULT_AVATAR, ...args.avatar };
+        det.queuedForNextMatch = existingSpec.queuedForNextMatch;
+      }
+      this.broadcast(cleanCode, { type: 'room_state', room: room.state }, existingSpec.id);
+      return { ok: true, playerId: existingSpec.id, clientToken: token, room: room.state, isSpectator: true };
+    }
+
+    const spectatorId = `sp_${crypto.randomBytes(5).toString('hex')}`;
+    const specState: SpectatorState = {
+      id: spectatorId,
+      accountId,
+      name: cleanName,
+      outfitColor: args.avatar.outfitColor || '#38BDF8',
+      queuedForNextMatch: Boolean(args.queueForNext),
+    };
+    const internalSpec: InternalSpectator = {
+      ...specState,
+      clientToken: token,
+      avatar: { ...DEFAULT_AVATAR, ...args.avatar },
+    };
+
+    room.spectatorTokens.set(token, spectatorId);
+    room.spectatorDetails.set(spectatorId, internalSpec);
+    room.state.spectators.push(specState);
+    this.pushLog(
+      room,
+      specState.queuedForNextMatch
+        ? `${cleanName} joined the room as a spectator (queued for next match).`
+        : `${cleanName} is now spectating.`
+    );
+    this.broadcast(cleanCode, { type: 'room_state', room: room.state }, spectatorId);
+
+    return { ok: true, playerId: spectatorId, clientToken: token, room: room.state, isSpectator: true };
+  }
+
+  public queueNextMatch(code: string, spectatorId: string, queued: boolean) {
+    const room = this.rooms.get(code);
+    if (!room) return;
+    const spec = room.state.spectators.find((s) => s.id === spectatorId);
+    if (!spec) return;
+    spec.queuedForNextMatch = queued;
+    const det = room.spectatorDetails.get(spectatorId);
+    if (det) det.queuedForNextMatch = queued;
+    this.broadcast(code, { type: 'room_state', room: room.state });
   }
 
   public quickMatch(args: {
@@ -366,6 +567,7 @@ export class RoomManager {
     mapTheme?: MapTheme;
     randomWeather?: boolean;
     clientToken: string;
+    accountId?: string;
   }): { playerId: string; clientToken: string; room: RoomState } {
     for (const room of this.rooms.values()) {
       if (
@@ -379,6 +581,7 @@ export class RoomManager {
           playerName: args.playerName,
           avatar: args.avatar,
           clientToken: args.clientToken,
+          accountId: args.accountId,
         });
         if (joined.ok) {
           return {
@@ -402,38 +605,57 @@ export class RoomManager {
         turnTimeoutSec: 25,
       },
       clientToken: args.clientToken,
+      accountId: args.accountId,
     });
   }
 
   public reconnect(args: {
     code: string;
     clientToken: string;
-  }): { ok: true; playerId: string; room: RoomState } | { ok: false; error: string } {
+    accountId?: string;
+  }): { ok: true; playerId: string; room: RoomState; isSpectator: boolean } | { ok: false; error: string } {
     const cleanCode = (args.code || '').trim().toUpperCase();
     const room = this.rooms.get(cleanCode);
     if (!room) return { ok: false, error: 'Room no longer exists.' };
-    const playerId = room.tokens.get(args.clientToken);
+
+    const specId = room.spectatorTokens.get(args.clientToken);
+    if (specId && room.state.spectators.some((s) => s.id === specId)) {
+      return { ok: true, playerId: specId, room: room.state, isSpectator: true };
+    }
+
+    let playerId = room.tokens.get(args.clientToken);
+    if (!playerId && args.accountId) {
+      playerId = room.accounts.get(args.accountId);
+    }
     if (!playerId) return { ok: false, error: 'Session token not recognized for this room.' };
     const player = room.state.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, error: 'Player no longer in room.' };
 
+    this.clearLobbyGrace(room, playerId);
+    room.tokens.set(args.clientToken, playerId);
     player.connected = true;
     player.inactiveStrikes = 0;
     this.pushLog(room, `${player.name} reconnected.`);
     this.broadcast(cleanCode, { type: 'room_state', room: room.state }, playerId);
-    return { ok: true, playerId, room: room.state };
+    return { ok: true, playerId, room: room.state, isSpectator: false };
   }
 
   public handleDisconnect(code: string, playerId: string) {
     const room = this.rooms.get(code);
     if (!room) return;
+
+    if (this.removeSpectatorInternal(room, playerId)) {
+      this.broadcast(code, { type: 'room_state', room: room.state });
+      return;
+    }
+
     const player = room.state.players.find((p) => p.id === playerId);
     if (!player) return;
 
     player.connected = false;
     this.pushLog(room, `${player.name} disconnected (slot held for reconnect).`);
 
-    // Transfer host if all humans left or current host disconnected in lobby
+    // Transfer host if current host disconnected in lobby
     if (room.state.phase === 'lobby' && room.state.hostId === playerId) {
       const nextHuman = room.state.players.find((p) => !p.isBot && p.connected && p.id !== playerId);
       if (nextHuman) {
@@ -444,11 +666,28 @@ export class RoomManager {
       }
     }
 
-    // If all human players are disconnected and room has no live connections in lobby, clean up after 2 minutes
+    // In lobby phase, clean up ghost slots if a player does not reopen within 25 seconds
+    if (room.state.phase === 'lobby') {
+      this.clearLobbyGrace(room, playerId);
+      const handle = setTimeout(() => {
+        room.lobbyGraceTimers.delete(playerId);
+        const currentRoom = this.rooms.get(code);
+        if (!currentRoom || currentRoom.state.phase !== 'lobby') return;
+        const p = currentRoom.state.players.find((pl) => pl.id === playerId);
+        if (p && !p.connected) {
+          this.leaveRoom(code, playerId);
+        }
+      }, 25_000);
+      room.lobbyGraceTimers.set(playerId, handle);
+    }
+
+    // If all human players are disconnected and room has no live connections, clean up after 2 minutes
     const anyConnectedHuman = room.state.players.some((p) => !p.isBot && p.connected);
-    if (!anyConnectedHuman) {
+    if (!anyConnectedHuman && room.state.spectators.length === 0) {
       this.schedule(room, () => {
-        const stillEmpty = !room.state.players.some((p) => !p.isBot && p.connected);
+        const stillEmpty =
+          !room.state.players.some((p) => !p.isBot && p.connected) &&
+          room.state.spectators.length === 0;
         if (stillEmpty) {
           this.clearTimers(room);
           this.rooms.delete(code);
@@ -462,16 +701,28 @@ export class RoomManager {
   public leaveRoom(code: string, playerId: string) {
     const room = this.rooms.get(code);
     if (!room) return;
+
+    if (this.removeSpectatorInternal(room, playerId)) {
+      this.broadcast(code, { type: 'room_state', room: room.state });
+      return;
+    }
+
     const idx = room.state.players.findIndex((p) => p.id === playerId);
     if (idx === -1) return;
 
+    this.clearLobbyGrace(room, playerId);
     const [removed] = room.state.players.splice(idx, 1);
     for (const [tok, pid] of room.tokens.entries()) {
       if (pid === playerId) room.tokens.delete(tok);
     }
+    const accId = room.playerAccounts.get(playerId);
+    if (accId) {
+      room.accounts.delete(accId);
+      room.playerAccounts.delete(playerId);
+    }
 
     const anyHumansLeft = room.state.players.some((p) => !p.isBot);
-    if (!anyHumansLeft) {
+    if (!anyHumansLeft && !room.state.spectators.some((s) => s.queuedForNextMatch)) {
       this.clearTimers(room);
       this.rooms.delete(code);
       return;
@@ -639,15 +890,16 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return;
     const player = room.state.players.find((p) => p.id === playerId);
-    if (!player) return;
+    const spectator = !player ? room.state.spectators.find((s) => s.id === playerId) : undefined;
+    if (!player && !spectator) return;
     const clean = (text || '').trim().slice(0, 140);
     if (!clean) return;
 
     const msg: ChatMessage = {
       id: crypto.randomBytes(4).toString('hex'),
       playerId,
-      playerName: player.name,
-      color: player.avatar.outfitColor,
+      playerName: player ? player.name : `${spectator!.name} (Spec)`,
+      color: player ? player.avatar.outfitColor : spectator!.outfitColor,
       text: clean,
       at: Date.now(),
     };
@@ -704,6 +956,21 @@ export class RoomManager {
     return { ok: true };
   }
 
+  private notifyMatchFinished(room: InternalRoom, winnerId: string) {
+    if (!this.onMatchFinished) return;
+    this.onMatchFinished(
+      room.state,
+      room.state.players.map((p) => ({
+        id: p.id,
+        accountId: room.playerAccounts.get(p.id),
+        name: p.name,
+        isBot: p.isBot,
+        outfitColor: p.avatar.outfitColor,
+      })),
+      winnerId
+    );
+  }
+
   public playAgain(code: string, playerId: string) {
     const room = this.rooms.get(code);
     if (!room || room.state.hostId !== playerId) return;
@@ -733,7 +1000,55 @@ export class RoomManager {
       p.goldenShields = 0;
       p.isReady = p.isHost || p.isBot;
     }
+
+    // Promote any spectators queued for the next match into active lobby slots
+    const queuedSpecs = room.state.spectators.filter((s) => s.queuedForNextMatch);
+    const promoted: Array<{ oldSpecId: string; newPlayerId: string; token: string }> = [];
+    for (const spec of queuedSpecs) {
+      if (room.state.players.length >= room.state.settings.maxPlayers) {
+        const botIdx = room.state.players.findIndex((p) => p.isBot);
+        if (botIdx === -1) break;
+        room.state.players.splice(botIdx, 1);
+      }
+      const det = room.spectatorDetails.get(spec.id);
+      if (!det) continue;
+      this.removeSpectatorInternal(room, spec.id);
+
+      const usedSlots = new Set(room.state.players.map((p) => p.slotIndex));
+      let slotIndex = 0;
+      while (usedSlots.has(slotIndex) && slotIndex < 10) slotIndex++;
+
+      const newPlayerId = `p_${crypto.randomBytes(5).toString('hex')}`;
+      const newPlayer: PlayerState = {
+        id: newPlayerId,
+        name: det.name,
+        slotIndex,
+        isBot: false,
+        isHost: false,
+        isReady: false,
+        connected: true,
+        tile: 1,
+        skipTurns: 0,
+        snakeShields: 0,
+        goldenShields: 0,
+        avatar: { ...DEFAULT_AVATAR, ...det.avatar },
+        lobbyPos: this.getLobbySpawn(slotIndex),
+        inactiveStrikes: 0,
+      };
+      room.tokens.set(det.clientToken, newPlayerId);
+      if (det.accountId) {
+        room.accounts.set(det.accountId, newPlayerId);
+        room.playerAccounts.set(newPlayerId, det.accountId);
+      }
+      room.state.players.push(newPlayer);
+      promoted.push({ oldSpecId: spec.id, newPlayerId, token: det.clientToken });
+      this.pushLog(room, `${det.name} joined the lobby for the next match!`);
+    }
+
     this.pushLog(room, 'Returned to lobby with a freshly randomized board.');
+    for (const pr of promoted) {
+      this.onSpectatorPromoted?.(code, pr.oldSpecId, pr.newPlayerId, pr.token, room.state);
+    }
     this.broadcast(code, { type: 'room_state', room: room.state });
   }
 
@@ -819,6 +1134,7 @@ export class RoomManager {
         room.state.phase = 'finished';
         room.state.winnerId = active.id;
         this.pushLog(room, `${active.name} conquered Tile 100 and won the match!`);
+        this.notifyMatchFinished(room, active.id);
         this.broadcast(room.state.code, { type: 'room_state', room: room.state });
         return;
       }
@@ -931,6 +1247,7 @@ export class RoomManager {
       if (outcome.wonPlayerId) {
         room.state.phase = 'finished';
         room.state.winnerId = outcome.wonPlayerId;
+        this.notifyMatchFinished(room, outcome.wonPlayerId);
         this.broadcast(code, { type: 'room_state', room: room.state });
         return;
       }

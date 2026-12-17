@@ -138,6 +138,43 @@
         }
       },
       "required": ["matchId", "ownerId", "mode", "placement", "playerCount", "winnerName", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public player leaderboard stats containing display name, outfit color, wins, and matches played (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "outfitColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "wins": {
+          "type": "integer"
+        },
+        "gamesPlayed": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "outfitColor", "wins", "gamesPlayed", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -152,6 +189,12 @@
         "$ref": "#/entities/MatchRecord"
       },
       "description": "Player match history records."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public wins and matches played leaderboard."
     }
   }
 }

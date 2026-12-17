@@ -12,7 +12,9 @@ import {
   ShoppingBag,
   Shuffle,
   Trash2,
+  Trophy,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import type { EmoteType, GameMode, RoomSettings, RoomState } from '../game/types';
 import { MAP_THEME_OPTIONS } from './TitleScreen';
@@ -20,6 +22,7 @@ import { MAP_THEME_OPTIONS } from './TitleScreen';
 interface LobbyOverlayProps {
   room: RoomState;
   playerId: string;
+  isSpectator?: boolean;
   onToggleReady: () => void;
   onStartMatch: () => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
@@ -30,12 +33,16 @@ interface LobbyOverlayProps {
   onSendChat: (text: string) => void;
   onOpenCustomizer: () => void;
   onOpenShop: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenFriends: () => void;
+  pendingSocialCount?: number;
   onLeaveRoom: () => void;
 }
 
 export function LobbyOverlay({
   room,
   playerId,
+  isSpectator = false,
   onToggleReady,
   onStartMatch,
   onUpdateSettings,
@@ -46,6 +53,9 @@ export function LobbyOverlay({
   onSendChat,
   onOpenCustomizer,
   onOpenShop,
+  onOpenLeaderboard,
+  onOpenFriends,
+  pendingSocialCount = 0,
   onLeaveRoom,
 }: LobbyOverlayProps) {
   const [copied, setCopied] = useState(false);
@@ -98,12 +108,41 @@ export function LobbyOverlay({
             </span>
             <span className="mx-1.5 text-slate-400">·</span>
             <span className="font-mono-num">{room.players.length}/{room.settings.maxPlayers} Players</span>
+            {room.spectators.length > 0 && (
+              <>
+                <span className="mx-1.5 text-slate-400">·</span>
+                <span className="font-mono-num text-sky-700 font-bold">
+                  {room.spectators.length} Spectating
+                </span>
+              </>
+            )}
             <span className="mx-1.5 text-slate-400">·</span>
             <span>{room.settings.isPrivate ? 'Private' : 'Public'}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-amber-500" />
+            Leaderboard
+          </button>
+          <button
+            type="button"
+            onClick={onOpenFriends}
+            className="px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Users className="w-4 h-4 text-sky-600" />
+            Friends / Invite
+            {pendingSocialCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold font-mono-num">
+                {pendingSocialCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenShop}
@@ -372,7 +411,11 @@ export function LobbyOverlay({
 
           {/* Primary Start / Ready Action */}
           <div className="lg:col-span-3 flex flex-col justify-center gap-2 border-t lg:border-t-0 lg:border-l border-slate-200 pt-3 lg:pt-0 lg:pl-4">
-            {isHost ? (
+            {isSpectator ? (
+              <div className="w-full py-3 px-4 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 font-bold text-xs text-center">
+                Spectating Lobby · Watching match setup
+              </div>
+            ) : isHost ? (
               <button
                 type="button"
                 disabled={room.players.length < 2}

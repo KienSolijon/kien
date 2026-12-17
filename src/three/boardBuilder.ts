@@ -1110,6 +1110,7 @@ export function buildBoardEnvironment(
   disposables.push(cloudGeo, cloudMat);
 
   let texTransition = 1;
+  let waterTransition = 1;
 
   const swapMaterialMap = (
     mat: THREE.MeshBasicMaterial | THREE.MeshStandardMaterial,
@@ -1174,6 +1175,7 @@ export function buildBoardEnvironment(
       cloudBases[cIdx].speed = (0.35 + (cIdx % 3) * 0.14) * nextCfg.windStrength;
     }
     texTransition = 0;
+    waterTransition = 0;
   };
 
   const updateThemeTransition = (dt: number) => {
@@ -1183,18 +1185,12 @@ export function buildBoardEnvironment(
       texTransition = Math.min(1, texTransition + dt * 0.44);
       const eased = texTransition * texTransition * (3 - 2 * texTransition);
       skyUniforms.uThemeMix.value = eased;
-      waterUniforms.uThemeMix.value = eased;
       frameUniforms.uThemeMix.value = eased;
       boardTopUniforms.uThemeMix.value = eased;
-
-      if (waterUniforms.uPrevMap.value && waterUniforms.uPrevMap.value !== waterMat.map) {
-        waterUniforms.uPrevMap.value.offset.copy(currentOceanTex.offset);
-      }
 
       if (texTransition >= 1) {
         for (const [mat, uniforms] of [
           [skyMat, skyUniforms],
-          [waterMat, waterUniforms],
           [frameMat, frameUniforms],
           [boardTopMat, boardTopUniforms],
         ] as const) {
@@ -1206,6 +1202,29 @@ export function buildBoardEnvironment(
           }
           uniforms.uThemeMix.value = 1;
         }
+      }
+    }
+
+    if (waterTransition < 1) {
+      waterTransition = Math.min(1, waterTransition + dt * 0.34);
+      const wt = waterTransition;
+      const waterEased = wt * wt * wt * (wt * (wt * 6 - 15) + 10);
+      waterUniforms.uThemeMix.value = waterEased;
+      foamMat.opacity = 0.58 - Math.sin(wt * Math.PI) * 0.36;
+
+      if (waterUniforms.uPrevMap.value && waterUniforms.uPrevMap.value !== waterMat.map) {
+        waterUniforms.uPrevMap.value.offset.copy(currentOceanTex.offset);
+      }
+
+      if (waterTransition >= 1) {
+        foamMat.opacity = 0.58;
+        const finishedWaterPrev = waterUniforms.uPrevMap.value;
+        if (finishedWaterPrev && finishedWaterPrev !== waterMat.map) {
+          waterUniforms.uPrevMap.value = waterMat.map!;
+          dynamicTextures.delete(finishedWaterPrev);
+          finishedWaterPrev.dispose();
+        }
+        waterUniforms.uThemeMix.value = 1;
       }
     }
 
