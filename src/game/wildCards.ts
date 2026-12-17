@@ -117,8 +117,8 @@ export const WILD_CARD_CATALOG: Record<WildCardId, WildCard> = {
     id: 'position_swap',
     name: 'Position Swap',
     polarity: 'bad',
-    description: 'Trade places with the player in last place (or swap with the leader if behind).',
-    badgeText: 'CHAOS SWAP',
+    description: 'Swap with the player behind you — or move -6 tiles if you are in last place!',
+    badgeText: 'BACK SWAP',
     backStyle: 'serpent',
   },
   trap_tile: {
@@ -154,15 +154,14 @@ export const BAD_CARD_IDS: WildCardId[] = [
 ];
 
 /**
- * Generates exactly 3 unique Wild Cards mixing good and bad effects randomly.
- * Does NOT guarantee a good card (can be 0, 1, 2, or 3 good cards depending on odds).
+ * Randomly deals either 3 unique Good Wild Cards OR 3 unique Bad Wild Cards.
  */
 export function generateWildCardChoices(
   mode: GameMode,
   rng: () => number = Math.random,
   playerCount = 2
 ): WildCard[] {
-  const goodChance = mode === 'chaos' ? 0.38 : 0.52;
+  const goodChance = mode === 'chaos' ? 0.38 : 0.5;
   const availableGood = GOOD_CARD_IDS.filter((id) =>
     playerCount < 2 ? id !== 'player_swap' : true
   );
@@ -170,22 +169,17 @@ export function generateWildCardChoices(
     playerCount < 2 ? id !== 'position_swap' : true
   );
 
-  const chosenIds = new Set<WildCardId>();
-  const backStyles: Array<'sunburst' | 'serpent' | 'prism'> = ['sunburst', 'serpent', 'prism'];
-  const result: WildCard[] = [];
-
-  for (let i = 0; i < 3; i++) {
-    const pickGood = rng() < goodChance;
-    const pool = (pickGood ? availableGood : availableBad).filter((id) => !chosenIds.has(id));
-    const fallbackPool = [...availableGood, ...availableBad].filter((id) => !chosenIds.has(id));
-    const activePool = pool.length > 0 ? pool : fallbackPool;
-    const pickedId = activePool[Math.floor(rng() * activePool.length)] ?? 'lucky_boost';
-    chosenIds.add(pickedId);
-    result.push({
-      ...WILD_CARD_CATALOG[pickedId],
-      backStyle: backStyles[i],
-    });
+  const dealGoodSet = rng() < goodChance;
+  const pool = [...(dealGoodSet ? availableGood : availableBad)];
+  // Fisher-Yates shuffle on the chosen polarity pool to pick 3 unique cards
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
   }
 
-  return result;
+  const backStyles: Array<'sunburst' | 'serpent' | 'prism'> = ['sunburst', 'serpent', 'prism'];
+  return pool.slice(0, 3).map((pickedId, i) => ({
+    ...WILD_CARD_CATALOG[pickedId],
+    backStyle: backStyles[i],
+  }));
 }

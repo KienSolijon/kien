@@ -113,13 +113,22 @@ test('Ladder climb and Snake slide + Snake Protection work cleanly', () => {
   assert.equal(snakeBlocked.consumedSnakeShield, true);
 });
 
-test('Wild card generator creates 3 unique cards and respects mode odds', () => {
-  for (let i = 0; i < 40; i++) {
+test('Wild card generator randomly deals either 3 unique Good cards or 3 unique Bad cards', () => {
+  let sawAllGood = false;
+  let sawAllBad = false;
+  for (let i = 0; i < 60; i++) {
     const cards = generateWildCardChoices('wild', Math.random, 4);
     assert.equal(cards.length, 3);
     const ids = new Set(cards.map((c) => c.id));
     assert.equal(ids.size, 3);
+    const allGood = cards.every((c) => c.polarity === 'good');
+    const allBad = cards.every((c) => c.polarity === 'bad');
+    assert.equal(allGood || allBad, true);
+    if (allGood) sawAllGood = true;
+    if (allBad) sawAllBad = true;
   }
+  assert.equal(sawAllGood, true);
+  assert.equal(sawAllBad, true);
 });
 
 test('Golden Shield blocks negative Wild Cards and consumes shield', () => {
@@ -158,15 +167,29 @@ test('Wild Card effects update tiles, swaps, extra turns, and turn skips properl
   });
   assert.equal(curse.playerUpdates[0].tile, 12);
 
-  const posSwap = applyWildCardEffect({
-    moveId: 'wc4',
+  const pBehind = makePlayer({ id: 'p_behind', name: 'Cara', tile: 42, slotIndex: 2 });
+  // Bad Position Swap: if someone is behind you, swap with the person behind you (never 1st place ahead)
+  const posSwapFromMid = applyWildCardEffect({
+    moveId: 'wc4a',
     card: WILD_CARD_CATALOG.position_swap,
-    player: p1,
+    player: pBehind, // tile 42 (behind p2=75, ahead of p1=20)
+    allPlayers: [p1, p2, pBehind],
+    currentTurnIndex: 2,
+  });
+  assert.equal(posSwapFromMid.playerUpdates.find((u) => u.playerId === 'p_behind')?.tile, 20);
+  assert.equal(posSwapFromMid.playerUpdates.find((u) => u.playerId === 'p1')?.tile, 42);
+  assert.equal(posSwapFromMid.playerUpdates.find((u) => u.playerId === 'p2'), undefined);
+
+  // Bad Position Swap: if nobody is behind you (last place), move -6 tiles only
+  const posSwapWhenLast = applyWildCardEffect({
+    moveId: 'wc4b',
+    card: WILD_CARD_CATALOG.position_swap,
+    player: p1, // tile 20 (last place)
     allPlayers: [p1, p2],
     currentTurnIndex: 0,
   });
-  assert.equal(posSwap.playerUpdates.find((u) => u.playerId === 'p1')?.tile, 75);
-  assert.equal(posSwap.playerUpdates.find((u) => u.playerId === 'p2')?.tile, 20);
+  assert.equal(posSwapWhenLast.playerUpdates.find((u) => u.playerId === 'p1')?.tile, 14);
+  assert.equal(posSwapWhenLast.playerUpdates.find((u) => u.playerId === 'p2'), undefined);
 
   const extra = applyWildCardEffect({
     moveId: 'wc5',

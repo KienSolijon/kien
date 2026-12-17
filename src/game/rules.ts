@@ -585,25 +585,37 @@ export function applyWildCardEffect(args: {
       };
 
     case 'position_swap': {
-      const others = allPlayers.filter((p) => p.id !== player.id);
-      if (others.length === 0) {
+      const behind = allPlayers
+        .filter((p) => p.id !== player.id && p.tile < player.tile)
+        .sort((a, b) => b.tile - a.tile);
+
+      if (behind.length === 0) {
+        const path = computeBackwardPath(player.tile, 6);
+        const finalTile = path.length > 0 ? path[path.length - 1] : 1;
         return {
           blockedByShield: false,
           extraTurn: false,
           needsDoubleDice: false,
           needsSwapTarget: false,
-          move: null,
-          playerUpdates: [],
-          summary: `${player.name} drew Position Swap, but nobody else is on the board!`,
+          move: {
+            id: moveId,
+            playerId: player.id,
+            diceValue: null,
+            fromTile: player.tile,
+            walkPath: path,
+            bounceFrom100: false,
+            transitionType: 'card_jump',
+            transitionFrom: player.tile,
+            transitionTo: finalTile,
+            finalTile,
+            summary: `${player.name} is already in last place! Position Swap pushes them back -6 tiles to Tile ${finalTile}.`,
+          },
+          playerUpdates: [{ playerId: player.id, tile: finalTile }],
+          summary: `Position Swap! No one is behind ${player.name}, so they drop -6 tiles to Tile ${finalTile}!`,
         };
       }
-      // Find current leader; if player IS the leader, swap with the lowest-ranked rival
-      const sorted = [...allPlayers].sort((a, b) => b.tile - a.tile);
-      const leader = sorted[0];
-      const target =
-        leader.id === player.id
-          ? sorted[sorted.length - 1]
-          : leader;
+
+      const target = behind[0];
       return {
         blockedByShield: false,
         extraTurn: false,
@@ -620,13 +632,13 @@ export function applyWildCardEffect(args: {
           transitionFrom: player.tile,
           transitionTo: target.tile,
           finalTile: target.tile,
-          summary: `${player.name} swapped positions with ${target.name} (Tile ${target.tile} <-> ${player.tile})!`,
+          summary: `${player.name} swapped behind with ${target.name} (Tile ${player.tile} <-> ${target.tile})!`,
         },
         playerUpdates: [
           { playerId: player.id, tile: target.tile },
           { playerId: target.id, tile: player.tile },
         ],
-        summary: `Position Swap! ${player.name} traded Tile ${player.tile} with ${target.name} at Tile ${target.tile}!`,
+        summary: `Position Swap! ${player.name} traded Tile ${player.tile} backward with ${target.name} at Tile ${target.tile}!`,
       };
     }
 
