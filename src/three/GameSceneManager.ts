@@ -381,25 +381,29 @@ export class GameSceneManager {
 
   private getOverviewPose(isLobby: boolean, outPos: THREE.Vector3, outTarget: THREE.Vector3) {
     const aspect = Math.max(0.35, this.camera.aspect || 1);
+    const isHubWaiting = isLobby && !this.room;
+    const isTabletOrDesktop = (this.renderer.domElement.clientWidth || 0) >= 740;
+    const hubShiftX = isHubWaiting && isTabletOrDesktop ? (aspect < 0.95 ? -2.9 : -3.8) : 0;
+
     if (aspect >= 0.95) {
       if (isLobby) {
-        outPos.set(0, 17.5, 22.5);
-        outTarget.set(0, 0, 1.5);
+        outPos.set(hubShiftX, 17.5, 22.5);
+        outTarget.set(hubShiftX, 0, isHubWaiting ? 0.5 : 1.5);
       } else {
         outPos.set(0, 15.5, 19.5);
         outTarget.set(0, 0, 0);
       }
       return;
     }
-    // Narrow/portrait viewports (e.g. Android 390x844): frame all 100 tiles + wooden frame cleanly
+    // Narrow/portrait viewports (phones & portrait tablets): frame all 100 tiles + wooden frame cleanly
     const vTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
     const hTan = vTan * aspect;
     const pitchCos = 0.62;
     const pitchSin = 0.785;
-    const neededDist = 9.9 / hTan + 8.8 * pitchCos;
+    const neededDist = (hubShiftX !== 0 ? 11.5 : 9.9) / hTan + 8.8 * pitchCos;
     const dist = THREE.MathUtils.clamp(neededDist, isLobby ? 34 : 30, 66);
-    outTarget.set(0, 0, isLobby ? 0.6 : 0.25);
-    outPos.set(0, dist * pitchSin, outTarget.z + dist * pitchCos);
+    outTarget.set(hubShiftX, 0, isLobby ? 0.6 : 0.25);
+    outPos.set(hubShiftX, dist * pitchSin, outTarget.z + dist * pitchCos);
   }
 
   private applyMapLighting(theme: MapTheme) {
@@ -1387,14 +1391,17 @@ export class GameSceneManager {
     if (this.appScreen === 'title' && this.elapsed >= this.titleManualControlUntil) {
       const ang = Math.sin(this.elapsed * 0.25) * 0.42;
       const aspect = Math.max(0.35, this.camera.aspect || 1);
+      const isTabletOrDesktop = (this.renderer.domElement.clientWidth || 0) >= 740;
       if (aspect < 0.95) {
         this.getOverviewPose(false, _camPos, _camTarget);
         const radius = Math.hypot(_camPos.x, _camPos.z);
-        _camPos.x = Math.sin(ang) * radius * 0.55;
+        const shiftX = isTabletOrDesktop ? -2.9 : 0;
+        _camPos.x = shiftX + Math.sin(ang) * radius * (isTabletOrDesktop ? 0.25 : 0.55);
         _camPos.z = Math.cos(ang * 0.6) * radius;
+        _camTarget.x = shiftX;
       } else {
-        _camPos.set(Math.sin(ang) * 20.5 - 3.4, 14.2, Math.cos(ang) * 20.5);
-        _camTarget.set(-3.6, 0.4, 0.3);
+        _camPos.set(Math.sin(ang) * 20.5 - 3.6, 14.2, Math.cos(ang) * 20.5);
+        _camTarget.set(-3.8, 0.4, 0.3);
       }
       wantsAutoMove = true;
     } else if (this.wildCardFocusActive && this.room?.phase === 'wild_card') {

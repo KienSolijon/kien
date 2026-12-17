@@ -124,8 +124,8 @@ export function TitleScreen({
         </div>
       </div>
 
-      {/* Home Menu Card: centered on phones/tablets, left-third on desktop PCs */}
-      <div className="w-full max-w-md mx-auto lg:mx-0 my-auto bg-white/95 border border-slate-200 rounded-2xl p-4 sm:p-6 md:p-7 shadow-xl pointer-events-auto">
+      {/* Home Menu Card: centered on phones, middle-left on tablets and PCs so background board shows */}
+      <div className="w-full max-w-[360px] md:max-w-[330px] lg:max-w-[390px] xl:max-w-[410px] mx-auto md:mx-0 my-auto bg-white/95 border border-slate-200 rounded-2xl p-4 sm:p-5 lg:p-6 shadow-xl pointer-events-auto">
         <div className="mb-3 sm:mb-4 rounded-xl overflow-hidden bg-[#0E1622] border border-slate-800/80 shadow-md">
           <img
             src="/assets/aistudio/image_2f2dee65.png"
