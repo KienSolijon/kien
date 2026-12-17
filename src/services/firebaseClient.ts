@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -196,12 +198,60 @@ export function saveLocalProfile(
 }
 
 export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  void getRedirectResult(auth).catch(() => {});
   return onAuthStateChanged(auth, cb);
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export function formatAuthError(err: unknown): string | null {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return null;
+  }
+  if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Google Sign-In is not enabled for "${host}" yet. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, or play without signing in (your avatar & coins still save on this device).`;
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+    return 'Sign-in popup was blocked by your browser. Please allow popups for this site or open the game directly in Chrome/Safari.';
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return 'Google Sign-In is not supported inside this in-app browser. Open the game in Chrome or Safari to sign in.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while signing in. Check your internet connection and try again.';
+  }
+  return msg || 'Could not sign in with Google. You can still play right away without an account.';
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const isTopLevelWindow =
+      typeof window !== 'undefined' && (() => { try { return window.self === window.top; } catch { return false; } })();
+
+    if (
+      isTopLevelWindow &&
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+
+    const friendly = formatAuthError(err);
+    if (!friendly) return null;
+    throw new Error(friendly);
+  }
 }
 
 export async function signOutAccount(): Promise<void> {

@@ -64,6 +64,8 @@ function MainApp() {
   const [unlockedSkins, setUnlockedSkins] = useState<string[]>(initialLocal.current.unlockedSkins);
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [inHub, setInHub] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -358,7 +360,20 @@ function MainApp() {
             saveLocalProfile(name, avatar, coins, unlockedSkins);
           }}
           user={user}
-          onSignIn={() => void signInWithGoogle().catch(() => {})}
+          signingIn={signingIn}
+          authError={authError}
+          onDismissAuthError={() => setAuthError(null)}
+          onSignIn={() => {
+            setAuthError(null);
+            setSigningIn(true);
+            void signInWithGoogle()
+              .catch((err) => {
+                setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+              })
+              .finally(() => {
+                setSigningIn(false);
+              });
+          }}
           onSignOut={() => void signOutAccount().catch(() => {})}
           onEnterLobby={() => {
             soundEngine.playClick();

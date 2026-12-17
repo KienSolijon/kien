@@ -14,6 +14,8 @@ import {
   CloudLightning,
   Flower2,
   Shuffle,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { MapTheme } from '../game/types';
@@ -40,6 +42,9 @@ interface TitleScreenProps {
   onRandomWeatherChange: (enabled: boolean) => void;
   onNameChange: (name: string) => void;
   user: User | null;
+  signingIn?: boolean;
+  authError?: string | null;
+  onDismissAuthError?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onEnterLobby: () => void;
@@ -57,6 +62,9 @@ export function TitleScreen({
   onRandomWeatherChange,
   onNameChange,
   user,
+  signingIn = false,
+  authError = null,
+  onDismissAuthError,
   onSignIn,
   onSignOut,
   onEnterLobby,
@@ -80,42 +88,64 @@ export function TitleScreen({
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-6 md:p-10">
       {/* Top right coin wallet, Shop button & account link */}
-      <div className="flex flex-wrap justify-end items-center gap-2 pointer-events-auto">
-        <button
-          type="button"
-          onClick={onOpenShop}
-          data-testid="title-shop-btn"
-          className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-4 py-2 text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
-        >
-          <ShoppingBag className="w-4 h-4" />
-          Shop
-        </button>
-        <div className="flex items-center gap-1.5 bg-amber-100/95 border border-amber-300 rounded-xl px-3.5 py-2 text-amber-900 text-sm font-extrabold font-mono-num shadow-sm">
-          <Coins className="w-4 h-4 text-amber-600" />
-          {coins.toLocaleString()} Coins
-        </div>
-        {user ? (
-          <div className="flex items-center gap-3 bg-white/95 border border-slate-200 rounded-xl px-4 py-2 shadow-sm">
-            <UserCheck className="w-4 h-4 text-emerald-600" />
-            <span className="text-sm font-semibold text-slate-900">{user.displayName || playerName}</span>
-            <span className="text-slate-300" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="text-xs font-semibold text-slate-600 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign out
-            </button>
-          </div>
-        ) : (
+      <div className="flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="flex flex-wrap justify-end items-center gap-2">
           <button
             type="button"
-            onClick={onSignIn}
-            className="bg-white/95 hover:bg-white text-slate-900 border border-slate-200 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+            onClick={onOpenShop}
+            data-testid="title-shop-btn"
+            className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-4 py-2 text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
           >
-            Sign in with Google to save avatar
+            <ShoppingBag className="w-4 h-4" />
+            Shop
           </button>
+          <div className="flex items-center gap-1.5 bg-amber-100/95 border border-amber-300 rounded-xl px-3.5 py-2 text-amber-900 text-sm font-extrabold font-mono-num shadow-sm">
+            <Coins className="w-4 h-4 text-amber-600" />
+            {coins.toLocaleString()} Coins
+          </div>
+          {user ? (
+            <div className="flex items-center gap-3 bg-white/95 border border-slate-200 rounded-xl px-4 py-2 shadow-sm">
+              <UserCheck className="w-4 h-4 text-emerald-600" />
+              <span className="text-sm font-semibold text-slate-900">{user.displayName || playerName}</span>
+              <span className="text-slate-300" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="text-xs font-semibold text-slate-600 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onSignIn}
+              disabled={signingIn}
+              className="bg-white/95 hover:bg-white disabled:opacity-60 text-slate-900 border border-slate-200 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+            >
+              {signingIn ? 'Signing in...' : 'Sign in with Google to save avatar'}
+            </button>
+          )}
+        </div>
+        {authError && (
+          <div
+            role="alert"
+            className="max-w-md flex items-start gap-2.5 bg-rose-50/95 border border-rose-200 text-rose-900 rounded-xl px-3.5 py-2.5 text-xs font-medium shadow-md"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <p className="flex-1 leading-relaxed">{authError}</p>
+            {onDismissAuthError && (
+              <button
+                type="button"
+                onClick={onDismissAuthError}
+                aria-label="Dismiss sign-in message"
+                className="text-rose-500 hover:text-rose-800 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         )}
       </div>
 
