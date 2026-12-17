@@ -230,9 +230,14 @@ export function TitleScreen({
         </div>
       </div>
 
-      {/* Bottom flat borderless control hint */}
-      <div className="text-center text-xs font-semibold text-slate-800/85">
-        Randomized Board Every Match · 6 Weather Maps + Random · Natural Disasters · Drag Orbit
+      {/* Bottom flat borderless control hint & creator attribution */}
+      <div className="text-center space-y-0.5 [text-shadow:0_1px_2px_rgba(255,255,255,0.65)]">
+        <div className="text-xs font-semibold text-slate-800/90">
+          Randomized Board Every Match · 6 Weather Maps + Random · Natural Disasters · Drag Orbit
+        </div>
+        <div className="text-xs font-bold text-slate-900">
+          Created by: Kien Jomer Solijon
+        </div>
       </div>
     </div>
   );

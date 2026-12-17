@@ -31,7 +31,7 @@ import {
 import { DicePhysicsActor } from './dicePhysics';
 import { MAP_THEME_PRESETS } from './mapThemes';
 import { ParticlePool } from './particlePool';
-import { createContactShadowTexture, createSkyDomeTexture } from './proceduralTextures';
+import { createContactShadowTexture } from './proceduralTextures';
 import { WildCardRig3D } from './wildCardRig';
 import { TreasureChestRig3D } from './treasureChestRig';
 import { WeatherRig3D } from './weatherRig';
@@ -133,10 +133,6 @@ export class GameSceneManager {
   private lightingInitialized = false;
   private currentKeyBaseIntensity = 1.65;
   private currentRimBaseIntensity = 0.65;
-  private skyFadeSphere: THREE.Mesh | null = null;
-  private skyFadeMat: THREE.MeshBasicMaterial | null = null;
-  private skyFadeTex: THREE.CanvasTexture | null = null;
-  private skyFadeOpacity = 0;
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
@@ -379,23 +375,6 @@ export class GameSceneManager {
     }
   }
 
-  private clearSkyFade() {
-    if (this.skyFadeSphere) {
-      this.scene.remove(this.skyFadeSphere);
-      this.skyFadeSphere.geometry.dispose();
-      this.skyFadeSphere = null;
-    }
-    if (this.skyFadeMat) {
-      this.skyFadeMat.dispose();
-      this.skyFadeMat = null;
-    }
-    if (this.skyFadeTex) {
-      this.skyFadeTex.dispose();
-      this.skyFadeTex = null;
-    }
-    this.skyFadeOpacity = 0;
-  }
-
   private getOverviewPose(isLobby: boolean, outPos: THREE.Vector3, outTarget: THREE.Vector3) {
     const aspect = Math.max(0.35, this.camera.aspect || 1);
     if (aspect >= 0.95) {
@@ -420,7 +399,6 @@ export class GameSceneManager {
   }
 
   private applyMapLighting(theme: MapTheme) {
-    const prevTheme = this.currentMapTheme;
     const cfg = MAP_THEME_PRESETS[theme];
     this.currentMapTheme = theme;
     this.targetMapTheme = theme;
@@ -441,24 +419,6 @@ export class GameSceneManager {
       this.currentRimBaseIntensity = cfg.rimIntensity;
       return;
     }
-
-    if (prevTheme !== theme) {
-      this.clearSkyFade();
-      this.skyFadeTex = createSkyDomeTexture(prevTheme);
-      const geo = new THREE.SphereGeometry(94.5, 20, 12);
-      this.skyFadeMat = new THREE.MeshBasicMaterial({
-        map: this.skyFadeTex,
-        side: THREE.BackSide,
-        transparent: true,
-        opacity: 1,
-        fog: false,
-        depthWrite: false,
-      });
-      this.skyFadeSphere = new THREE.Mesh(geo, this.skyFadeMat);
-      this.skyFadeSphere.renderOrder = -1;
-      this.scene.add(this.skyFadeSphere);
-      this.skyFadeOpacity = 1;
-    }
   }
 
   private rebuildBoard(
@@ -470,10 +430,17 @@ export class GameSceneManager {
   ) {
     const lKey = ladders.map((l) => `${l.from}-${l.to}`).join(',');
     const sKey = snakes.map((s) => `${s.from}-${s.to}`).join(',');
-    const key = `${mode}:${mapTheme}:${lKey}:${sKey}:${wildTiles.join(',')}`;
-    if (key === this.currentBoardKey && this.boardVisuals) return;
-    this.currentBoardKey = key;
+    const layoutKey = `${mode}:${lKey}:${sKey}:${wildTiles.join(',')}`;
 
+    if (this.boardVisuals && layoutKey === this.currentBoardKey) {
+      if (mapTheme !== this.currentMapTheme) {
+        this.applyMapLighting(mapTheme);
+        this.boardVisuals.transitionToTheme(mapTheme);
+      }
+      return;
+    }
+
+    this.currentBoardKey = layoutKey;
     this.applyMapLighting(mapTheme);
 
     if (this.boardVisuals) {
@@ -1766,6 +1733,7 @@ export class GameSceneManager {
         oceanTex.offset.x = (this.elapsed * 0.015 * themeCfg.oceanSpeed) % 1;
         oceanTex.offset.y = (this.elapsed * 0.008 * themeCfg.oceanSpeed) % 1;
 
+        this.boardVisuals.updateThemeTransition(dt);
         this.weatherRig.update(dt, this.elapsed, () => {
           if (this.appScreen === 'playing') {
             soundEngine.playThunder();
@@ -1779,7 +1747,7 @@ export class GameSceneManager {
         );
         const totalFlash = Math.min(1.4, this.weatherRig.lightningFlash + this.disasterRig.skyFlash);
         const targetCfg = MAP_THEME_PRESETS[this.targetMapTheme];
-        const weatherAlpha = 1 - Math.exp(-2.1 * dt);
+        const weatherAlpha = 1 - Math.exp(-1.2 * dt);
 
         if (this.scene.background instanceof THREE.Color) {
           _targetBg.set(targetCfg.fogColor);
@@ -1827,14 +1795,6 @@ export class GameSceneManager {
             targetCfg.fogFar + fogExtra,
             weatherAlpha
           );
-        }
-
-        if (this.skyFadeSphere && this.skyFadeMat) {
-          this.skyFadeOpacity = Math.max(0, this.skyFadeOpacity - dt * 0.62);
-          this.skyFadeMat.opacity = this.skyFadeOpacity;
-          if (this.skyFadeOpacity <= 0.01) {
-            this.clearSkyFade();
-          }
         }
       }
 
@@ -1890,7 +1850,6 @@ export class GameSceneManager {
     this.renderer.domElement.removeEventListener('touchend', this.handleTouchReset);
     this.renderer.domElement.removeEventListener('touchcancel', this.handleTouchReset);
 
-    this.clearSkyFade();
     this.controls.dispose();
     this.boardVisuals?.dispose();
     this.dice.dispose();

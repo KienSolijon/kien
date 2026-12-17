@@ -25,6 +25,7 @@ export class WeatherRig3D {
   private particles: WeatherParticle[] = [];
   private kind: WeatherKind = 'none';
   private activeVisualKind: WeatherKind = 'none';
+  private queuedKind: Exclude<WeatherKind, 'none'> | null = null;
   private activeCount = 0;
   private targetOpacity = 0;
   private currentOpacity = 0;
@@ -58,40 +59,32 @@ export class WeatherRig3D {
     }
   }
 
-  public setWeather(kind: WeatherKind) {
-    if (this.kind === kind) return;
-    this.kind = kind;
-    this.lightningFlash = 0;
+  private getTargetOpacityForKind(kind: WeatherKind): number {
+    if (kind === 'snow') return 0.78;
+    if (kind === 'petals' || kind === 'leaves') return 0.86;
+    if (kind === 'rain') return 0.4;
+    if (kind === 'storm') return 0.46;
+    return 0;
+  }
 
-    if (kind === 'none') {
-      this.targetOpacity = 0;
-      return;
-    }
-
+  private activateWeather(kind: Exclude<WeatherKind, 'none'>) {
     this.activeVisualKind = kind;
     this.activeCount = kind === 'rain' ? 190 : kind === 'storm' ? 240 : 150;
     this.mesh.count = this.activeCount;
     this.mesh.visible = true;
     this.currentOpacity = 0;
     this.mat.opacity = 0;
+    this.targetOpacity = this.getTargetOpacityForKind(kind);
+
     const fallColors = [0xea580c, 0xd97706, 0xdc2626, 0xfacc15];
     const petalColors = [0xf472b6, 0xfbcfe8, 0xfdf2f8, 0xf9a8d4];
 
-    if (kind === 'snow') {
-      this.targetOpacity = 0.88;
-      this.mat.color.set('#FFFFFF');
-    } else if (kind === 'petals') {
-      this.targetOpacity = 0.92;
-      this.mat.color.set('#FFFFFF');
-    } else if (kind === 'leaves') {
-      this.targetOpacity = 0.92;
-      this.mat.color.set('#FFFFFF');
-    } else if (kind === 'rain') {
-      this.targetOpacity = 0.55;
+    if (kind === 'rain') {
       this.mat.color.set('#CBD5E1');
-    } else {
-      this.targetOpacity = 0.65;
+    } else if (kind === 'storm') {
       this.mat.color.set('#E2E8F0');
+    } else {
+      this.mat.color.set('#FFFFFF');
     }
 
     for (let i = 0; i < MAX_WEATHER_PARTICLES; i++) {
@@ -131,21 +124,53 @@ export class WeatherRig3D {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
-  public update(dt: number, elapsed: number, onLightning?: () => void) {
-    if (!this.mesh.visible && this.targetOpacity <= 0) return;
+  public setWeather(kind: WeatherKind) {
+    if (this.kind === kind) return;
+    this.kind = kind;
+    this.lightningFlash = 0;
 
-    const fadeRate = this.targetOpacity > this.currentOpacity ? 1.45 : 2.1;
+    if (kind === 'none') {
+      this.queuedKind = null;
+      this.targetOpacity = 0;
+      return;
+    }
+
+    if (this.mesh.visible && this.currentOpacity > 0.02) {
+      if (this.activeVisualKind === kind) {
+        this.queuedKind = null;
+        this.targetOpacity = this.getTargetOpacityForKind(kind);
+      } else {
+        this.queuedKind = kind;
+        this.targetOpacity = 0;
+      }
+      return;
+    }
+
+    this.queuedKind = null;
+    this.activateWeather(kind);
+  }
+
+  public update(dt: number, elapsed: number, onLightning?: () => void) {
+    if (!this.mesh.visible && this.targetOpacity <= 0 && this.queuedKind === null) return;
+
+    const fadeRate = this.targetOpacity > this.currentOpacity ? 1.1 : 1.75;
     const fadeAlpha = 1 - Math.exp(-fadeRate * dt);
     this.currentOpacity = THREE.MathUtils.lerp(this.currentOpacity, this.targetOpacity, fadeAlpha);
     this.mat.opacity = this.currentOpacity;
 
     if (this.targetOpacity === 0 && this.currentOpacity <= 0.015) {
-      this.currentOpacity = 0;
-      this.mat.opacity = 0;
-      this.activeCount = 0;
-      this.mesh.count = 0;
-      this.mesh.visible = false;
-      return;
+      if (this.queuedKind !== null) {
+        const next = this.queuedKind;
+        this.queuedKind = null;
+        this.activateWeather(next);
+      } else {
+        this.currentOpacity = 0;
+        this.mat.opacity = 0;
+        this.activeCount = 0;
+        this.mesh.count = 0;
+        this.mesh.visible = false;
+        return;
+      }
     }
 
     if (this.activeCount === 0) return;

@@ -119,13 +119,129 @@ export function createTileTexture(args: {
   return tex;
 }
 
+function drawTileThemeAccent(
+  ctx: CanvasRenderingContext2D,
+  theme: MapTheme,
+  tile: number,
+  x: number,
+  y: number,
+  cell: number
+) {
+  ctx.save();
+  if (theme === 'snow') {
+    // Crisp snow drift pillow tucked along top edge + corner snowflake sparkle
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 4);
+    ctx.lineTo(x + cell - 4, y + 4);
+    ctx.lineTo(x + cell - 4, y + 22 + (tile % 3) * 4);
+    ctx.quadraticCurveTo(x + cell * 0.65, y + 12, x + cell * 0.35, y + 24);
+    ctx.quadraticCurveTo(x + 18, y + 28, x + 4, y + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle snow pile at bottom-right corner
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(x + cell - 24, y + cell - 10, 24, 9, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny frost crystal in top-left corner
+    const fx = x + 22;
+    const fy = y + 22;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.52)';
+    ctx.lineWidth = 2;
+    for (let a = 0; a < 3; a++) {
+      const ang = (a * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(fx - Math.cos(ang) * 7, fy - Math.sin(ang) * 7);
+      ctx.lineTo(fx + Math.cos(ang) * 7, fy + Math.sin(ang) * 7);
+      ctx.stroke();
+    }
+  } else if (theme === 'spring') {
+    // Delicate 5-petal sakura blossom in alternating corners
+    const bx = tile % 2 === 0 ? x + cell - 24 : x + 24;
+    const by = y + 24;
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.38)';
+    for (let p = 0; p < 5; p++) {
+      const ang = (p * Math.PI * 2) / 5 + (tile % 3) * 0.3;
+      ctx.beginPath();
+      ctx.ellipse(bx + Math.cos(ang) * 6, by + Math.sin(ang) * 6, 5, 3, ang, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.65)';
+    ctx.beginPath();
+    ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (theme === 'fall') {
+    // Small fallen autumn leaf in corner
+    const lx = tile % 2 === 0 ? x + cell - 24 : x + 24;
+    const ly = y + cell - 22;
+    ctx.fillStyle = tile % 3 === 0 ? 'rgba(234, 88, 12, 0.34)' : 'rgba(217, 119, 6, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 10, 5.5, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(lx - 4, ly - 3, 6, 3.5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (theme === 'rain') {
+    // Glossy rain puddle ripple rings near tile corner
+    const rx = tile % 2 === 0 ? x + 28 : x + cell - 28;
+    const ry = y + cell - 24;
+    ctx.strokeStyle = 'rgba(14, 116, 144, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, 14, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, 7, 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (theme === 'storm') {
+    // Wet storm sheen diagonal + crisp corner lightning spark on every 4th tile
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + cell * 0.55, y);
+    ctx.lineTo(x, y + cell * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    if (tile % 4 === 0) {
+      const sx = x + cell - 20;
+      const sy = y + 20;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(sx + 2, sy - 9);
+      ctx.lineTo(sx - 5, sy);
+      ctx.lineTo(sx, sy);
+      ctx.lineTo(sx - 3, sy + 9);
+      ctx.lineTo(sx + 6, sy - 1);
+      ctx.lineTo(sx + 1, sy - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // Summer sunny warm corner highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 4);
+    ctx.lineTo(x + 44, y + 4);
+    ctx.lineTo(x + 4, y + 44);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function createBoardAtlasTexture(args: {
   mode: GameMode;
+  mapTheme?: MapTheme;
   wildTiles: number[];
   tilePalette: Array<{ bg: string; text: string }>;
   maxAnisotropy: number;
 }): THREE.CanvasTexture {
   const { mode, wildTiles, tilePalette, maxAnisotropy } = args;
+  const mapTheme = args.mapTheme ?? 'summer';
+  const cfg = MAP_THEME_PRESETS[mapTheme];
   const size = 1600;
   const cell = size / 10; // 160px per tile
   const [canvas, ctx] = makeCanvas(size, size);
@@ -141,16 +257,20 @@ export function createBoardAtlasTexture(args: {
     const isFinish = tile === 100;
     const swatch = tilePalette[(row * 3 + col) % tilePalette.length];
 
-    ctx.fillStyle = isWild ? '#7C3AED' : isStart ? '#A7F3D0' : swatch.bg;
+    ctx.fillStyle = isWild ? cfg.wildTileBg : isStart ? cfg.startTileBg : swatch.bg;
     ctx.fillRect(x, y, cell, cell);
 
-    // Inner bevel & tile divider
-    ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+    if (!isWild && !isFinish) {
+      drawTileThemeAccent(ctx, mapTheme, tile, x, y, cell);
+    }
+
+    // Inner bevel & crisp high-visibility tile grid divider
+    ctx.strokeStyle = mapTheme === 'snow' ? 'rgba(255,255,255,0.78)' : 'rgba(255,255,255,0.52)';
     ctx.lineWidth = 6;
     ctx.strokeRect(x + 5, y + 5, cell - 10, cell - 10);
 
-    ctx.strokeStyle = 'rgba(15,23,42,0.16)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = cfg.gridBorderColor;
+    ctx.lineWidth = 3.5;
     ctx.strokeRect(x + 1.5, y + 1.5, cell - 3, cell - 3);
 
     const cx = x + cell * 0.5;
@@ -164,6 +284,11 @@ export function createBoardAtlasTexture(args: {
       ctx.fillStyle = grad;
       ctx.fillRect(x + 6, y + 6, cell - 12, cell - 12);
 
+      if (mapTheme === 'snow') {
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillRect(x + 6, y + 6, cell - 12, 16);
+      }
+
       ctx.fillStyle = '#78350F';
       ctx.font = '800 46px "Bricolage Grotesque", sans-serif';
       ctx.textAlign = 'center';
@@ -173,7 +298,7 @@ export function createBoardAtlasTexture(args: {
       ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('FINISH', cx, cy + 32);
     } else if (isStart) {
-      ctx.fillStyle = '#065F46';
+      ctx.fillStyle = cfg.startTileText;
       ctx.font = '800 46px "Bricolage Grotesque", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -211,10 +336,14 @@ export function createBoardAtlasTexture(args: {
       ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('WILD', cx, y + cell - 20);
     } else {
-      ctx.fillStyle = swatch.text;
-      ctx.font = '800 48px "Bricolage Grotesque", sans-serif';
+      ctx.font = '800 50px "Bricolage Grotesque", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 5;
+      ctx.strokeText(String(tile), cx, cy + 2);
+      ctx.fillStyle = swatch.text;
       ctx.fillText(String(tile), cx, cy + 2);
     }
   }
@@ -225,21 +354,25 @@ export function createBoardAtlasTexture(args: {
   return tex;
 }
 
-export function createWoodTexture(maxAnisotropy: number): {
+export function createWoodTexture(
+  maxAnisotropy: number,
+  mapTheme: MapTheme = 'summer'
+): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
+  const cfg = MAP_THEME_PRESETS[mapTheme];
   const [canvas, ctx] = makeCanvas(256, 256);
   const [bumpCanvas, bumpCtx] = makeCanvas(256, 256);
 
-  ctx.fillStyle = '#7C4A27';
+  ctx.fillStyle = cfg.frameWoodBase;
   ctx.fillRect(0, 0, 256, 256);
   bumpCtx.fillStyle = '#808080';
   bumpCtx.fillRect(0, 0, 256, 256);
 
   for (let i = 0; i < 42; i++) {
     const y = (i / 42) * 256;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(55, 30, 14, 0.35)' : 'rgba(166, 108, 62, 0.25)';
+    ctx.strokeStyle = i % 2 === 0 ? cfg.frameWoodDark : cfg.frameWoodLight;
     ctx.lineWidth = 2 + (i % 3);
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -252,6 +385,16 @@ export function createWoodTexture(maxAnisotropy: number): {
     bumpCtx.moveTo(0, y);
     bumpCtx.bezierCurveTo(85, y + Math.sin(i) * 8, 170, y - Math.cos(i) * 8, 256, y);
     bumpCtx.stroke();
+  }
+
+  if (mapTheme === 'snow') {
+    // Frost streaks across the timber frame
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.35)';
+    for (let i = 0; i < 16; i++) {
+      ctx.beginPath();
+      ctx.ellipse((i * 47) % 256, (i * 71) % 256, 26 + (i % 14), 7, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   const map = new THREE.CanvasTexture(canvas);
