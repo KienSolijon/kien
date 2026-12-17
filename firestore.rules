@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidAvatar(avatar) {
+      return avatar is map
+        && avatar.keys().hasAll([
+          'hairstyle', 'hairColor', 'skinTone', 'outfit', 'outfitColor',
+          'hat', 'glasses', 'accessory', 'shoes', 'emote', 'victoryDance'
+        ])
+        && avatar.keys().hasOnly([
+          'hairstyle', 'hairColor', 'skinTone', 'outfit', 'outfitColor',
+          'hat', 'glasses', 'accessory', 'shoes', 'emote', 'victoryDance'
+        ])
+        && avatar.hairstyle in ['spiky', 'bob', 'mohawk', 'ponytail', 'curly', 'crown_cut']
+        && isHexColor(avatar.hairColor)
+        && isHexColor(avatar.skinTone)
+        && avatar.outfit in ['explorer', 'royal', 'tracksuit', 'pirate', 'astronaut', 'wizard']
+        && isHexColor(avatar.outfitColor)
+        && avatar.hat in ['none', 'cap', 'crown', 'tophat', 'headband', 'wizard_hat']
+        && avatar.glasses in ['none', 'round', 'shades', 'visor', 'monocle']
+        && avatar.accessory in ['none', 'backpack', 'cape', 'scarf', 'wings']
+        && avatar.shoes in ['sneakers', 'boots', 'loafers', 'rocket_boots']
+        && avatar.emote in ['wave', 'cheer', 'laugh', 'flex']
+        && avatar.victoryDance in ['spin_jump', 'disco', 'flip', 'royal_bow'];
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data is map
+        && data.keys().hasAll(['uid', 'displayName', 'avatar', 'wins', 'gamesPlayed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'avatar', 'wins', 'gamesPlayed', 'coins', 'unlockedSkins', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && isValidAvatar(data.avatar)
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= 100000
+        && data.gamesPlayed is int
+        && data.gamesPlayed >= 0
+        && data.gamesPlayed <= 100000
+        && (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 10000000))
+        && (!('unlockedSkins' in data) || (data.unlockedSkins is list && data.unlockedSkins.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, userId, matchId) {
+      return data is map
+        && data.keys().hasAll(['matchId', 'ownerId', 'mode', 'placement', 'playerCount', 'winnerName', 'createdAt'])
+        && data.keys().hasOnly(['matchId', 'ownerId', 'mode', 'placement', 'playerCount', 'winnerName', 'createdAt'])
+        && isValidId(data.matchId)
+        && data.matchId == matchId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.mode in ['classic', 'wild', 'chaos']
+        && data.placement is int
+        && data.placement >= 1
+        && data.placement <= 10
+        && data.playerCount is int
+        && data.playerCount >= 2
+        && data.playerCount <= 10
+        && data.winnerName is string
+        && data.winnerName.size() >= 1
+        && data.winnerName.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'avatar', 'wins', 'gamesPlayed', 'coins', 'unlockedSkins', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /matches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(matchId)
+          && isOwner(userId)
+          && isValidMatchRecord(incoming(), userId, matchId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Snakes & Ladders: Wild",
+  "description": "3D online multiplayer party board game for up to 10 players featuring customizable animated characters, physical bouncing dice, and 3D Wild Cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

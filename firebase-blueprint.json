@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "AvatarConfig": {
+      "title": "AvatarConfig",
+      "description": "Customizable 3D character appearance, accessories, and animations.",
+      "type": "object",
+      "properties": {
+        "hairstyle": {
+          "type": "string",
+          "enum": ["spiky", "bob", "mohawk", "ponytail", "curly", "crown_cut"]
+        },
+        "hairColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "skinTone": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "outfit": {
+          "type": "string",
+          "enum": ["explorer", "royal", "tracksuit", "pirate", "astronaut", "wizard"]
+        },
+        "outfitColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7
+        },
+        "hat": {
+          "type": "string",
+          "enum": ["none", "cap", "crown", "tophat", "headband", "wizard_hat"]
+        },
+        "glasses": {
+          "type": "string",
+          "enum": ["none", "round", "shades", "visor", "monocle"]
+        },
+        "accessory": {
+          "type": "string",
+          "enum": ["none", "backpack", "cape", "scarf", "wings"]
+        },
+        "shoes": {
+          "type": "string",
+          "enum": ["sneakers", "boots", "loafers", "rocket_boots"]
+        },
+        "emote": {
+          "type": "string",
+          "enum": ["wave", "cheer", "laugh", "flex"]
+        },
+        "victoryDance": {
+          "type": "string",
+          "enum": ["spin_jump", "disco", "flip", "royal_bow"]
+        }
+      },
+      "required": [
+        "hairstyle",
+        "hairColor",
+        "skinTone",
+        "outfit",
+        "outfitColor",
+        "hat",
+        "glasses",
+        "accessory",
+        "shoes",
+        "emote",
+        "victoryDance"
+      ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private player account storing saved avatar customization and lifetime stats.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatar": {
+          "$ref": "#/entities/AvatarConfig"
+        },
+        "wins": {
+          "type": "integer"
+        },
+        "gamesPlayed": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "avatar", "wins", "gamesPlayed", "createdAt", "updatedAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Completed match summary stored in a player's private match history.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["classic", "wild", "chaos"]
+        },
+        "placement": {
+          "type": "integer"
+        },
+        "playerCount": {
+          "type": "integer"
+        },
+        "winnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["matchId", "ownerId", "mode", "placement", "playerCount", "winnerName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Private player account and saved 3D avatar configuration."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/MatchRecord"
+      },
+      "description": "Player match history records."
+    }
+  }
+}

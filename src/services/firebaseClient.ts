@@ -1,0 +1,377 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  query,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { DEFAULT_AVATAR, type AvatarConfig, type GameMode } from '../game/types';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+const googleProvider = new GoogleAuthProvider();
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export interface UserProfileData {
+  uid: string;
+  displayName: string;
+  avatar: AvatarConfig;
+  wins: number;
+  gamesPlayed: number;
+  coins: number;
+  unlockedSkins: string[];
+}
+
+export interface MatchHistoryRecord {
+  matchId: string;
+  mode: GameMode;
+  placement: number;
+  playerCount: number;
+  winnerName: string;
+}
+
+const LOCAL_PROFILE_KEY = 'slw_local_profile_v1';
+
+export function sanitizeDisplayName(name: string): string {
+  const trimmed = (name || '').trim().replace(/\s+/g, ' ').slice(0, 32);
+  return trimmed || 'Player';
+}
+
+export function sanitizeAvatar(avatar: Partial<AvatarConfig>): AvatarConfig {
+  const hex = (val: string | undefined, fallback: string) =>
+    val && /^#[0-9a-fA-F]{6}$/.test(val) ? val : fallback;
+  return {
+    hairstyle: avatar.hairstyle ?? DEFAULT_AVATAR.hairstyle,
+    hairColor: hex(avatar.hairColor, DEFAULT_AVATAR.hairColor),
+    skinTone: hex(avatar.skinTone, DEFAULT_AVATAR.skinTone),
+    outfit: avatar.outfit ?? DEFAULT_AVATAR.outfit,
+    outfitColor: hex(avatar.outfitColor, DEFAULT_AVATAR.outfitColor),
+    hat: avatar.hat ?? DEFAULT_AVATAR.hat,
+    glasses: avatar.glasses ?? DEFAULT_AVATAR.glasses,
+    accessory: avatar.accessory ?? DEFAULT_AVATAR.accessory,
+    shoes: avatar.shoes ?? DEFAULT_AVATAR.shoes,
+    emote: avatar.emote ?? DEFAULT_AVATAR.emote,
+    victoryDance: avatar.victoryDance ?? DEFAULT_AVATAR.victoryDance,
+  };
+}
+
+function sanitizeUnlockedSkins(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return Array.from(new Set(list.filter((x): x is string => typeof x === 'string' && x.length <= 48))).slice(
+    0,
+    64
+  );
+}
+
+export function loadLocalProfile(): {
+  displayName: string;
+  avatar: AvatarConfig;
+  coins: number;
+  unlockedSkins: string[];
+} {
+  try {
+    const raw = localStorage.getItem(LOCAL_PROFILE_KEY);
+    if (!raw) {
+      return { displayName: 'Player', avatar: { ...DEFAULT_AVATAR }, coins: 0, unlockedSkins: [] };
+    }
+    const parsed = JSON.parse(raw) as {
+      displayName?: string;
+      avatar?: Partial<AvatarConfig>;
+      coins?: number;
+      unlockedSkins?: string[];
+    };
+    return {
+      displayName: sanitizeDisplayName(parsed.displayName ?? 'Player'),
+      avatar: sanitizeAvatar(parsed.avatar ?? {}),
+      coins: Math.max(0, Math.round(Number(parsed.coins || 0))),
+      unlockedSkins: sanitizeUnlockedSkins(parsed.unlockedSkins),
+    };
+  } catch {
+    return { displayName: 'Player', avatar: { ...DEFAULT_AVATAR }, coins: 0, unlockedSkins: [] };
+  }
+}
+
+export function saveLocalProfile(
+  displayName: string,
+  avatar: AvatarConfig,
+  coins?: number,
+  unlockedSkins?: string[]
+) {
+  try {
+    const current = loadLocalProfile();
+    localStorage.setItem(
+      LOCAL_PROFILE_KEY,
+      JSON.stringify({
+        displayName: sanitizeDisplayName(displayName),
+        avatar: sanitizeAvatar(avatar),
+        coins: typeof coins === 'number' ? Math.max(0, Math.round(coins)) : current.coins,
+        unlockedSkins:
+          unlockedSkins !== undefined ? sanitizeUnlockedSkins(unlockedSkins) : current.unlockedSkins,
+      })
+    );
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, cb);
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export async function signOutAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function loadOrCreateUserProfile(
+  user: User,
+  fallbackAvatar: AvatarConfig
+): Promise<UserProfileData> {
+  const path = `users/${user.uid}`;
+  const docRef = doc(db, 'users', user.uid);
+  const local = loadLocalProfile();
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        uid: user.uid,
+        displayName: sanitizeDisplayName(String(data.displayName || user.displayName || 'Player')),
+        avatar: sanitizeAvatar((data.avatar || fallbackAvatar) as Partial<AvatarConfig>),
+        wins: Number(data.wins || 0),
+        gamesPlayed: Number(data.gamesPlayed || 0),
+        coins: Math.max(local.coins, Number(data.coins || 0)),
+        unlockedSkins: Array.from(
+          new Set([...local.unlockedSkins, ...sanitizeUnlockedSkins(data.unlockedSkins)])
+        ),
+      };
+    }
+
+    const displayName = sanitizeDisplayName(user.displayName || 'Player');
+    const avatar = sanitizeAvatar(fallbackAvatar);
+    await setDoc(docRef, {
+      uid: user.uid,
+      displayName,
+      avatar,
+      wins: 0,
+      gamesPlayed: 0,
+      coins: local.coins,
+      unlockedSkins: local.unlockedSkins,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      uid: user.uid,
+      displayName,
+      avatar,
+      wins: 0,
+      gamesPlayed: 0,
+      coins: local.coins,
+      unlockedSkins: local.unlockedSkins,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveUserProfile(
+  user: User,
+  displayName: string,
+  avatar: AvatarConfig,
+  wallet?: { coins: number; unlockedSkins: string[] }
+): Promise<void> {
+  const path = `users/${user.uid}`;
+  const docRef = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(docRef);
+    const cleanName = sanitizeDisplayName(displayName);
+    const cleanAvatar = sanitizeAvatar(avatar);
+    const local = loadLocalProfile();
+    const nextCoins = Math.max(0, Math.round(wallet?.coins ?? local.coins));
+    const nextSkins = sanitizeUnlockedSkins(wallet?.unlockedSkins ?? local.unlockedSkins);
+    if (!snap.exists()) {
+      await setDoc(docRef, {
+        uid: user.uid,
+        displayName: cleanName,
+        avatar: cleanAvatar,
+        wins: 0,
+        gamesPlayed: 0,
+        coins: nextCoins,
+        unlockedSkins: nextSkins,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(docRef, {
+        displayName: cleanName,
+        avatar: cleanAvatar,
+        coins: nextCoins,
+        unlockedSkins: nextSkins,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveUserWallet(
+  user: User,
+  coins: number,
+  unlockedSkins: string[]
+): Promise<void> {
+  const path = `users/${user.uid}`;
+  const docRef = doc(db, 'users', user.uid);
+  try {
+    await updateDoc(docRef, {
+      coins: Math.max(0, Math.round(coins)),
+      unlockedSkins: sanitizeUnlockedSkins(unlockedSkins),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function recordMatchHistory(
+  user: User,
+  record: MatchHistoryRecord,
+  won: boolean,
+  currentProfile: UserProfileData | null,
+  coinsEarned = 0
+): Promise<void> {
+  const userRef = doc(db, 'users', user.uid);
+  const matchRef = doc(db, 'users', user.uid, 'matches', record.matchId);
+  const path = `users/${user.uid}/matches/${record.matchId}`;
+  try {
+    const wins = (currentProfile?.wins ?? 0) + (won ? 1 : 0);
+    const gamesPlayed = (currentProfile?.gamesPlayed ?? 0) + 1;
+    const coins = (currentProfile?.coins ?? 0) + Math.max(0, Math.round(coinsEarned));
+    await updateDoc(userRef, {
+      wins,
+      gamesPlayed,
+      coins,
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(matchRef, {
+      matchId: record.matchId,
+      ownerId: user.uid,
+      mode: record.mode,
+      placement: Math.max(1, Math.min(10, Math.round(record.placement))),
+      playerCount: Math.max(2, Math.min(10, Math.round(record.playerCount))),
+      winnerName: sanitizeDisplayName(record.winnerName),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchMatchHistory(user: User): Promise<MatchHistoryRecord[]> {
+  const path = `users/${user.uid}/matches`;
+  try {
+    const q = query(
+      collection(db, 'users', user.uid, 'matches'),
+      orderBy('createdAt', 'desc'),
+      limit(10)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        matchId: String(data.matchId || d.id),
+        mode: (data.mode as GameMode) || 'wild',
+        placement: Number(data.placement || 1),
+        playerCount: Number(data.playerCount || 2),
+        winnerName: String(data.winnerName || 'Winner'),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}

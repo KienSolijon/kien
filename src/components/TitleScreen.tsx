@@ -1,0 +1,274 @@
+import { useEffect } from 'react';
+import {
+  Palette,
+  Play,
+  Bot,
+  UserCheck,
+  LogOut,
+  Coins,
+  ShoppingBag,
+  Sun,
+  Snowflake,
+  Leaf,
+  CloudRain,
+  CloudLightning,
+  Flower2,
+  Shuffle,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import type { MapTheme } from '../game/types';
+
+export const MAP_THEME_OPTIONS: Array<{
+  id: MapTheme;
+  label: string;
+  Icon: typeof Sun;
+}> = [
+  { id: 'spring', label: 'Spring', Icon: Flower2 },
+  { id: 'summer', label: 'Summer', Icon: Sun },
+  { id: 'fall', label: 'Fall', Icon: Leaf },
+  { id: 'snow', label: 'Snow', Icon: Snowflake },
+  { id: 'rain', label: 'Raining', Icon: CloudRain },
+  { id: 'storm', label: 'Storm', Icon: CloudLightning },
+];
+
+interface TitleScreenProps {
+  playerName: string;
+  coins: number;
+  mapTheme: MapTheme;
+  randomWeather: boolean;
+  onMapThemeChange: (theme: MapTheme) => void;
+  onRandomWeatherChange: (enabled: boolean) => void;
+  onNameChange: (name: string) => void;
+  user: User | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onEnterLobby: () => void;
+  onQuickAIPractice: () => void;
+  onOpenCustomizer: () => void;
+  onOpenShop: () => void;
+}
+
+export function TitleScreen({
+  playerName,
+  coins,
+  mapTheme,
+  randomWeather,
+  onMapThemeChange,
+  onRandomWeatherChange,
+  onNameChange,
+  user,
+  onSignIn,
+  onSignOut,
+  onEnterLobby,
+  onQuickAIPractice,
+  onOpenCustomizer,
+  onOpenShop,
+}: TitleScreenProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.tagName === 'INPUT') return;
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        onEnterLobby();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onEnterLobby]);
+
+  return (
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-6 md:p-10">
+      {/* Top right coin wallet, Shop button & account link */}
+      <div className="flex flex-wrap justify-end items-center gap-2 pointer-events-auto">
+        <button
+          type="button"
+          onClick={onOpenShop}
+          data-testid="title-shop-btn"
+          className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl px-4 py-2 text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
+        >
+          <ShoppingBag className="w-4 h-4" />
+          Shop
+        </button>
+        <div className="flex items-center gap-1.5 bg-amber-100/95 border border-amber-300 rounded-xl px-3.5 py-2 text-amber-900 text-sm font-extrabold font-mono-num shadow-sm">
+          <Coins className="w-4 h-4 text-amber-600" />
+          {coins.toLocaleString()} Coins
+        </div>
+        {user ? (
+          <div className="flex items-center gap-3 bg-white/95 border border-slate-200 rounded-xl px-4 py-2 shadow-sm">
+            <UserCheck className="w-4 h-4 text-emerald-600" />
+            <span className="text-sm font-semibold text-slate-900">{user.displayName || playerName}</span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="text-xs font-semibold text-slate-600 hover:text-rose-600 flex items-center gap-1 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="bg-white/95 hover:bg-white text-slate-900 border border-slate-200 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+          >
+            Sign in with Google to save avatar
+          </button>
+        )}
+      </div>
+
+      {/* Left-third Title Lockup & Actions over negative space */}
+      <div className="max-w-md bg-white/95 border border-slate-200 rounded-2xl p-6 md:p-7 shadow-xl pointer-events-auto">
+        <svg
+          viewBox="0 0 360 110"
+          className="w-full h-auto mb-4"
+          aria-label="Snakes and Ladders: Wild"
+        >
+          <rect x="0" y="6" width="360" height="98" rx="14" fill="#0F172A" />
+          <path
+            d="M18 80 C26 52, 46 52, 52 34 C58 18, 72 26, 64 42 C54 60, 36 60, 30 82"
+            fill="none"
+            stroke="#10B981"
+            strokeWidth="8"
+            strokeLinecap="round"
+          />
+          <circle cx="66" cy="24" r="6" fill="#34D399" />
+          <line x1="308" y1="84" x2="326" y2="22" stroke="#F59E0B" strokeWidth="5.5" strokeLinecap="round" />
+          <line x1="324" y1="84" x2="342" y2="22" stroke="#F59E0B" strokeWidth="5.5" strokeLinecap="round" />
+          <line x1="312" y1="70" x2="328" y2="70" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
+          <line x1="317" y1="52" x2="333" y2="52" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
+          <line x1="322" y1="35" x2="338" y2="35" stroke="#FDE047" strokeWidth="3.5" strokeLinecap="round" />
+          <text
+            x="188"
+            y="47"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            fontSize="19.5"
+            fontWeight="800"
+            fontFamily="Bricolage Grotesque, sans-serif"
+          >
+            SNAKES &amp; LADDERS
+          </text>
+          <text
+            x="188"
+            y="79"
+            textAnchor="middle"
+            fill="#FACC15"
+            fontSize="21"
+            fontWeight="800"
+            letterSpacing="2.5"
+            fontFamily="Bricolage Grotesque, sans-serif"
+          >
+            WILD EDITION
+          </text>
+        </svg>
+
+        <div className="mb-3.5">
+          <label htmlFor="player-name-input" className="block text-xs font-semibold text-slate-600 mb-1">
+            Player Name
+          </label>
+          <input
+            id="player-name-input"
+            type="text"
+            maxLength={24}
+            value={playerName}
+            onChange={(e) => onNameChange(e.target.value)}
+            placeholder="Enter your name"
+            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+        </div>
+
+        {/* Random + 6 Seasonal & Weather Maps Selector */}
+        <div className="mb-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1.5">
+            <span>Island Weather &amp; Map</span>
+            {randomWeather && <span className="text-[11px] font-bold text-sky-700">Random Active</span>}
+          </div>
+          <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
+            <button
+              type="button"
+              onClick={() => onRandomWeatherChange(true)}
+              data-testid="weather-random-btn"
+              className={`py-1.5 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center gap-0.5 border transition-colors cursor-pointer ${
+                randomWeather
+                  ? 'bg-sky-700 text-white border-sky-700'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+              }`}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>Random</span>
+            </button>
+            {MAP_THEME_OPTIONS.map(({ id, label, Icon }) => {
+              const active = !randomWeather && mapTheme === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`weather-${id}-btn`}
+                  onClick={() => {
+                    onRandomWeatherChange(false);
+                    onMapThemeChange(id);
+                  }}
+                  className={`py-1.5 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center gap-0.5 border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 text-amber-300 border-slate-900'
+                      : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            data-start="true"
+            onClick={onEnterLobby}
+            className="w-full py-3 px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer"
+          >
+            <Play className="w-5 h-5 fill-current" />
+            Enter 3D Multiplayer Lobby
+          </button>
+
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={onQuickAIPractice}
+              className="py-2.5 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <Bot className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>AI Match</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="py-2.5 px-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Shop</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCustomizer}
+              className="py-2.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <Palette className="w-4 h-4 text-violet-600 shrink-0" />
+              <span>Avatar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom flat borderless control hint */}
+      <div className="text-center text-xs font-semibold text-slate-800/85">
+        Randomized Board Every Match · 6 Weather Maps + Random · Natural Disasters · Drag Orbit
+      </div>
+    </div>
+  );
+}
