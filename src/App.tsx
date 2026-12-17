@@ -5,8 +5,10 @@ import { CustomizerModal } from './components/CustomizerModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GameHud } from './components/GameHud';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { LoadingScreen } from './components/LoadingScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import { RoomFinderModal } from './components/RoomFinderModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import {
   WIN_CHEST_COINS,
@@ -76,9 +78,20 @@ function MainApp() {
   const [wins, setWins] = useState<number>(initialLocal.current.wins);
   const [gamesPlayed, setGamesPlayed] = useState<number>(initialLocal.current.gamesPlayed);
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const isAutostart = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1' || Boolean(params.get('room'));
+  }, []);
+  const [showSplash, setShowSplash] = useState(() => !isAutostart);
+  const [splashFading, setSplashFading] = useState(false);
+  const [splashMinDone, setSplashMinDone] = useState(() => isAutostart);
+  const [splashProgress, setSplashProgress] = useState(12);
+  const [splashStatus, setSplashStatus] = useState('Exploring the wild board...');
 
   const [inHub, setInHub] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -88,6 +101,7 @@ function MainApp() {
   const [customizerTab, setCustomizerTab] = useState<'shop' | 'studio'>('studio');
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showFriends, setShowFriends] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [firestoreLeaderboard, setFirestoreLeaderboard] = useState<
     Array<{
       accountId: string;
@@ -139,8 +153,14 @@ function MainApp() {
 
   // Subscribe to Firebase Auth & load persistent avatar profile
   useEffect(() => {
-    return subscribeAuth(async (authUser) => {
+    const safetyTimer = window.setTimeout(() => {
+      setAuthReady(true);
+    }, 2400);
+
+    const unsubscribe = subscribeAuth(async (authUser) => {
+      window.clearTimeout(safetyTimer);
       setUser(authUser);
+      setAuthReady(true);
       if (authUser) {
         try {
           const profile = await loadOrCreateUserProfile(authUser, avatar);
@@ -171,8 +191,54 @@ function MainApp() {
         setUserProfile(null);
       }
     });
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Animate splash loading progress & dismiss cleanly once Firebase auth state resolves
+  useEffect(() => {
+    if (!showSplash) return;
+    let minTimer = 0;
+    const rafId = window.requestAnimationFrame(() => {
+      minTimer = window.setTimeout(() => {
+        setSplashMinDone(true);
+      }, 1500);
+    });
+    const progInterval = window.setInterval(() => {
+      setSplashProgress((prev) => {
+        if (prev >= 92) return prev;
+        const step = prev < 50 ? 12 : prev < 80 ? 8 : 4;
+        const next = Math.min(92, prev + step);
+        if (next >= 70) {
+          setSplashStatus('Checking adventurer account...');
+        } else if (next >= 35) {
+          setSplashStatus('Slithering into the wild...');
+        }
+        return next;
+      });
+    }, 85);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (minTimer) window.clearTimeout(minTimer);
+      window.clearInterval(progInterval);
+    };
+  }, [showSplash]);
+
+  useEffect(() => {
+    if (!showSplash || !splashMinDone || !authReady) return;
+    setSplashProgress(100);
+    setSplashStatus('Ready to roll!');
+    const fadeTimer = window.setTimeout(() => setSplashFading(true), 400);
+    const hideTimer = window.setTimeout(() => setShowSplash(false), 820);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [showSplash, splashMinDone, authReady]);
 
   // Auto-join room from ?room=XXXXXX invite URL once WebSocket connects
   useEffect(() => {
@@ -356,8 +422,10 @@ function MainApp() {
   }, [mapTheme]);
 
   useEffect(() => {
-    sceneRef.current?.setSuspended(showCustomizer || showLeaderboard || showFriends);
-  }, [showCustomizer, showLeaderboard, showFriends]);
+    sceneRef.current?.setSuspended(
+      showSplash || showCustomizer || showLeaderboard || showFriends || showSettings
+    );
+  }, [showSplash, showCustomizer, showLeaderboard, showFriends, showSettings]);
 
   const handleSaveAvatar = useCallback(
     (nextAvatar: AvatarConfig, nextName: string) => {
@@ -377,6 +445,24 @@ function MainApp() {
       setShowCustomizer(false);
     },
     [mp, user, coins, unlockedSkins, wins, gamesPlayed]
+  );
+
+  const handleSavePlayerName = useCallback(
+    (nextName: string) => {
+      soundEngine.playClick();
+      setPlayerName(nextName);
+      saveLocalProfile(nextName, avatar, coins, unlockedSkins, { wins, gamesPlayed });
+      if (mp.room && !mp.isSpectator) {
+        mp.updateAvatar(avatar, nextName);
+      }
+      if (user) {
+        void saveUserProfile(user, nextName, avatar, { coins, unlockedSkins }).catch(() => {});
+        void syncLeaderboardEntry(user, nextName, avatar.outfitColor, wins, gamesPlayed).catch(
+          () => {}
+        );
+      }
+    },
+    [mp, user, avatar, coins, unlockedSkins, wins, gamesPlayed]
   );
 
   const handlePurchaseCoinSkin = useCallback(
@@ -452,6 +538,20 @@ function MainApp() {
     [mp]
   );
 
+  const handleGoHome = useCallback(() => {
+    soundEngine.playClick();
+    pendingBotsRef.current = 0;
+    setIsPaused(false);
+    setShowCustomizer(false);
+    setShowLeaderboard(false);
+    setShowFriends(false);
+    setShowSettings(false);
+    if (mp.room) {
+      mp.leaveRoom();
+    }
+    setInHub(false);
+  }, [mp]);
+
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
       {/* Isolated WebGL Mount Container */}
@@ -471,22 +571,9 @@ function MainApp() {
       {appScreen === 'title' && (
         <TitleScreen
           playerName={playerName}
+          outfitColor={avatar.outfitColor}
           coins={coins}
-          mapTheme={mapTheme}
-          randomWeather={randomWeather}
-          onMapThemeChange={(theme) => {
-            soundEngine.playClick();
-            setMapTheme(theme);
-          }}
-          onRandomWeatherChange={(enabled) => {
-            soundEngine.playClick();
-            setRandomWeather(enabled);
-          }}
-          onNameChange={(name) => {
-            setPlayerName(name);
-            saveLocalProfile(name, avatar, coins, unlockedSkins);
-          }}
-          user={user}
+          showSignInButton={authReady && !user}
           signingIn={signingIn}
           authError={authError}
           onDismissAuthError={() => setAuthError(null)}
@@ -501,13 +588,15 @@ function MainApp() {
                 setSigningIn(false);
               });
           }}
-          onSignOut={() => void signOutAccount().catch(() => {})}
-          onEnterLobby={() => {
+          onPlay={() => handleQuickAIPractice('wild', 3, mapTheme, randomWeather)}
+          onMultiplayer={() => {
             soundEngine.playClick();
             setInHub(true);
           }}
-          onQuickAIPractice={() => handleQuickAIPractice('wild', 3, mapTheme, randomWeather)}
-          onOpenCustomizer={() => openCustomizer('studio')}
+          onOpenSettings={() => {
+            soundEngine.playClick();
+            setShowSettings(true);
+          }}
           onOpenShop={() => openCustomizer('shop')}
           onOpenLeaderboard={() => {
             soundEngine.playClick();
@@ -518,6 +607,7 @@ function MainApp() {
             setShowFriends(true);
           }}
           pendingSocialCount={pendingSocialCount}
+          keyboardActive={!showSplash}
         />
       )}
 
@@ -604,6 +694,7 @@ function MainApp() {
             soundEngine.playClick();
             mp.leaveRoom();
           }}
+          onGoHome={handleGoHome}
         />
       )}
 
@@ -663,6 +754,7 @@ function MainApp() {
               setIsPaused(false);
               mp.leaveRoom();
             }}
+            onGoHome={handleGoHome}
           />
         )}
 
@@ -813,6 +905,66 @@ function MainApp() {
           }
           onDismissInvite={mp.dismissInvite}
           onClose={() => setShowFriends(false)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          playerName={playerName}
+          avatar={avatar}
+          friendCode={mp.socialState.myFriendCode}
+          coins={coins}
+          wins={wins}
+          gamesPlayed={gamesPlayed}
+          user={user}
+          signingIn={signingIn}
+          authError={authError}
+          onDismissAuthError={() => setAuthError(null)}
+          onSignIn={() => {
+            setAuthError(null);
+            setSigningIn(true);
+            void signInWithGoogle()
+              .catch((err) => {
+                setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+              })
+              .finally(() => {
+                setSigningIn(false);
+              });
+          }}
+          onSignOut={() => void signOutAccount().catch(() => {})}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          mapTheme={mapTheme}
+          randomWeather={randomWeather}
+          onMapThemeChange={(theme) => {
+            soundEngine.playClick();
+            setMapTheme(theme);
+          }}
+          onRandomWeatherChange={(enabled) => {
+            soundEngine.playClick();
+            setRandomWeather(enabled);
+          }}
+          onSaveName={handleSavePlayerName}
+          onOpenAvatarStudio={() => {
+            setShowSettings(false);
+            openCustomizer('studio');
+          }}
+          onOpenShop={() => {
+            setShowSettings(false);
+            openCustomizer('shop');
+          }}
+          onClose={() => {
+            soundEngine.playClick();
+            setShowSettings(false);
+          }}
+        />
+      )}
+
+      {showSplash && (
+        <LoadingScreen
+          progress={splashProgress}
+          statusText={splashStatus}
+          fadingOut={splashFading}
         />
       )}
     </div>

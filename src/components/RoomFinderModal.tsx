@@ -3,6 +3,7 @@ import {
   Bot,
   Eye,
   Globe,
+  Home,
   KeyRound,
   Palette,
   Plus,
@@ -77,10 +78,10 @@ export function RoomFinderModal({
   }, [onRefreshRooms]);
 
   return (
-    <div className="fixed inset-0 z-30 bg-slate-950/55 flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-30 bg-slate-950/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-auto">
         {/* Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-200 bg-slate-50">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50">
           <div>
             <h1 className="text-xl font-bold text-slate-900">Multiplayer Lobby Hub</h1>
             <p className="text-xs text-slate-600">
@@ -128,9 +129,11 @@ export function RoomFinderModal({
             <button
               type="button"
               onClick={onBackToTitle}
-              className="px-3.5 py-2 rounded-xl text-slate-600 hover:bg-slate-200 text-xs font-semibold cursor-pointer"
+              data-testid="roomfinder-home-btn"
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
-              Back
+              <Home className="w-4 h-4" />
+              Home
             </button>
           </div>
         </div>
@@ -148,7 +151,7 @@ export function RoomFinderModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 p-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 p-4 sm:p-6">
           {/* Left: Create Room & AI Practice */}
           <div className="md:col-span-6 space-y-5">
             <div className="border border-slate-200 rounded-xl p-4 space-y-3.5">
@@ -357,7 +360,7 @@ export function RoomFinderModal({
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                   placeholder="ENTER CODE (e.g. K7M2XP)"
                   aria-label="Room invitation code"
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 font-mono-num uppercase text-sm font-bold tracking-wider"
+                  className="flex-1 min-w-0 px-3 sm:px-3.5 py-2 rounded-xl border border-slate-300 font-mono-num uppercase text-sm font-bold tracking-wider"
                 />
                 <button
                   type="submit"

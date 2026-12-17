@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   Copy,
   Eye,
@@ -9,7 +10,6 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import type {
   FriendEntry,
@@ -138,9 +138,10 @@ export function FriendsModal({
               type="button"
               onClick={onClose}
               aria-label="Close friends modal"
-              className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
             </button>
           </div>
         </div>

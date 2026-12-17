@@ -1,4 +1,4 @@
-import { RefreshCw, Trophy, X } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Trophy } from 'lucide-react';
 import type { LeaderboardEntry } from '../game/types';
 
 interface LeaderboardModalProps {
@@ -49,9 +49,10 @@ export function LeaderboardModal({
               type="button"
               onClick={onClose}
               aria-label="Close leaderboard"
-              className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
             </button>
           </div>
         </div>

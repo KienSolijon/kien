@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Home,
   ListOrdered,
   LogOut,
   MessageSquare,
@@ -56,6 +57,7 @@ interface GameHudProps {
   pendingSocialCount?: number;
   onPlayAgain: () => void;
   onLeaveMatch: () => void;
+  onGoHome: () => void;
 }
 
 export function GameHud({
@@ -82,6 +84,7 @@ export function GameHud({
   pendingSocialCount = 0,
   onPlayAgain,
   onLeaveMatch,
+  onGoHome,
 }: GameHudProps) {
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(true);
@@ -418,6 +421,21 @@ export function GameHud({
             className="p-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 shadow-sm cursor-pointer"
           >
             {hudCollapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onGoHome();
+            }}
+            aria-label="Return to Home screen"
+            data-testid="hud-home-btn"
+            className="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+            <span className="hidden sm:inline">Home</span>
           </button>
         </div>
       </div>

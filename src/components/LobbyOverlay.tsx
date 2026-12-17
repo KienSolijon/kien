@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
+  ArrowLeft,
   Bot,
   Check,
   Copy,
   Crown,
+  Home,
   LogOut,
   MessageSquare,
   Palette,
@@ -37,6 +39,7 @@ interface LobbyOverlayProps {
   onOpenFriends: () => void;
   pendingSocialCount?: number;
   onLeaveRoom: () => void;
+  onGoHome: () => void;
 }
 
 export function LobbyOverlay({
@@ -57,6 +60,7 @@ export function LobbyOverlay({
   onOpenFriends,
   pendingSocialCount = 0,
   onLeaveRoom,
+  onGoHome,
 }: LobbyOverlayProps) {
   const [copied, setCopied] = useState(false);
   const [chatText, setChatText] = useState('');
@@ -164,8 +168,17 @@ export function LobbyOverlay({
             onClick={onLeaveRoom}
             className="px-3.5 py-2 rounded-xl bg-white/95 hover:bg-rose-50 border border-slate-200 text-slate-700 hover:text-rose-700 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
-            Leave
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={onGoHome}
+            data-testid="lobby-home-btn"
+            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+            Home
           </button>
         </div>
       </div>
