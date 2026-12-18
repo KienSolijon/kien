@@ -30,6 +30,7 @@ export interface SkinCatalogItem<T extends string = string> {
 }
 
 export const OUTFIT_CATALOG: Array<SkinCatalogItem<OutfitStyle>> = [
+  { category: 'outfit', id: 'mecha', label: 'Bot Armor', currency: 'free' },
   { category: 'outfit', id: 'explorer', label: 'Explorer', currency: 'free' },
   { category: 'outfit', id: 'tracksuit', label: 'Sport', currency: 'free' },
   { category: 'outfit', id: 'pirate', label: 'Pirate', currency: 'coins', coinPrice: 500 },
@@ -40,6 +41,7 @@ export const OUTFIT_CATALOG: Array<SkinCatalogItem<OutfitStyle>> = [
 
 export const HAT_CATALOG: Array<SkinCatalogItem<HatStyle>> = [
   { category: 'hat', id: 'none', label: 'None', currency: 'free' },
+  { category: 'hat', id: 'helmet', label: 'Bot Helmet', currency: 'free' },
   { category: 'hat', id: 'cap', label: 'Cap', currency: 'free' },
   { category: 'hat', id: 'headband', label: 'Band', currency: 'free' },
   { category: 'hat', id: 'tophat', label: 'Top Hat', currency: 'coins', coinPrice: 400 },

@@ -340,6 +340,12 @@ function MainApp() {
   }, [refreshServerLeaderboard]);
 
   useEffect(() => {
+    void fetchFirestoreLeaderboard()
+      .then((rows) => setFirestoreLeaderboard(rows))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (showLeaderboard) {
       refreshAllLeaderboards();
     }
@@ -665,6 +671,11 @@ function MainApp() {
           room={mp.room}
           playerId={mp.playerId}
           isSpectator={mp.isSpectator}
+          topLeaderAccountId={
+            mergedLeaderboard[0] && mergedLeaderboard[0].wins > 0
+              ? mergedLeaderboard[0].accountId
+              : null
+          }
           onToggleReady={() => {
             soundEngine.playClick();
             mp.toggleReady();

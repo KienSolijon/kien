@@ -24,6 +24,7 @@ import { buildBoardEnvironment, type BoardVisuals } from './boardBuilder';
 import {
   animateCharacterRig,
   buildCharacterRig,
+  disposeCharacterRig,
   getAvatarConfigKey,
   type CharacterAnimMode,
   type CharacterRig,
@@ -538,14 +539,22 @@ export class GameSceneManager {
     for (const [id, actor] of this.actors.entries()) {
       if (!showcaseIds.has(id)) {
         this.scene.remove(actor.rig.root);
+        disposeCharacterRig(actor.rig);
         this.actors.delete(id);
       }
     }
-    const demoAvatars: Array<{ id: string; tile: number; outfitColor: string; hat: AvatarConfig['hat'] }> = [
-      { id: 'show_1', tile: 1, outfitColor: '#0EA5E9', hat: 'cap' },
-      { id: 'show_2', tile: 22, outfitColor: '#F59E0B', hat: 'crown' },
-      { id: 'show_3', tile: 41, outfitColor: '#10B981', hat: 'wizard_hat' },
-      { id: 'show_4', tile: 76, outfitColor: '#EC4899', hat: 'tophat' },
+    const demoAvatars: Array<{
+      id: string;
+      tile: number;
+      outfit: AvatarConfig['outfit'];
+      outfitColor: string;
+      hat: AvatarConfig['hat'];
+      accessory: AvatarConfig['accessory'];
+    }> = [
+      { id: 'show_1', tile: 1, outfit: 'mecha', outfitColor: '#38BDF8', hat: 'helmet', accessory: 'none' },
+      { id: 'show_2', tile: 22, outfit: 'royal', outfitColor: '#F59E0B', hat: 'crown', accessory: 'cape' },
+      { id: 'show_3', tile: 41, outfit: 'wizard', outfitColor: '#10B981', hat: 'wizard_hat', accessory: 'none' },
+      { id: 'show_4', tile: 76, outfit: 'explorer', outfitColor: '#EC4899', hat: 'tophat', accessory: 'backpack' },
     ];
     for (let i = 0; i < demoAvatars.length; i++) {
       const d = demoAvatars[i];
@@ -554,12 +563,12 @@ export class GameSceneManager {
           {
             hairstyle: 'spiky',
             hairColor: '#1C1917',
-            skinTone: '#F1C27D',
-            outfit: 'explorer',
+            skinTone: '#FFDFC4',
+            outfit: d.outfit,
             outfitColor: d.outfitColor,
             hat: d.hat,
             glasses: 'none',
-            accessory: 'backpack',
+            accessory: d.accessory,
             shoes: 'sneakers',
             emote: 'wave',
             victoryDance: 'spin_jump',
@@ -592,6 +601,7 @@ export class GameSceneManager {
     for (const [id, actor] of this.actors.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(actor.rig.root);
+        disposeCharacterRig(actor.rig);
         this.actors.delete(id);
       }
     }
@@ -620,6 +630,7 @@ export class GameSceneManager {
       if (!actor || actor.rig.configKey !== key) {
         if (actor) {
           this.scene.remove(actor.rig.root);
+          disposeCharacterRig(actor.rig);
         }
         const rig = buildCharacterRig(p.avatar, this.shadowTex, !this.isSoftwareGl);
         const startPos =

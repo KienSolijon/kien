@@ -15,8 +15,8 @@ export interface BoardLink {
 }
 
 export type Hairstyle = 'spiky' | 'bob' | 'mohawk' | 'ponytail' | 'curly' | 'crown_cut';
-export type OutfitStyle = 'explorer' | 'royal' | 'tracksuit' | 'pirate' | 'astronaut' | 'wizard';
-export type HatStyle = 'none' | 'cap' | 'crown' | 'tophat' | 'headband' | 'wizard_hat';
+export type OutfitStyle = 'mecha' | 'explorer' | 'royal' | 'tracksuit' | 'pirate' | 'astronaut' | 'wizard';
+export type HatStyle = 'none' | 'helmet' | 'cap' | 'crown' | 'tophat' | 'headband' | 'wizard_hat';
 export type GlassesStyle = 'none' | 'round' | 'shades' | 'visor' | 'monocle';
 export type AccessoryStyle = 'none' | 'backpack' | 'cape' | 'scarf' | 'wings';
 export type ShoeStyle = 'sneakers' | 'boots' | 'loafers' | 'rocket_boots';
@@ -40,12 +40,12 @@ export interface AvatarConfig {
 export const DEFAULT_AVATAR: AvatarConfig = {
   hairstyle: 'spiky',
   hairColor: '#2B1B17',
-  skinTone: '#F1C27D',
-  outfit: 'explorer',
-  outfitColor: '#0EA5E9',
-  hat: 'cap',
+  skinTone: '#FFDFC4',
+  outfit: 'mecha',
+  outfitColor: '#38BDF8',
+  hat: 'helmet',
   glasses: 'none',
-  accessory: 'backpack',
+  accessory: 'none',
   shoes: 'sneakers',
   emote: 'wave',
   victoryDance: 'spin_jump',
@@ -54,7 +54,7 @@ export const DEFAULT_AVATAR: AvatarConfig = {
 export const AVATAR_PALETTE_SWATCHES = {
   hairColors: ['#1C1917', '#5C3A21', '#D97706', '#FACC15', '#DC2626', '#EC4899', '#6366F1', '#E2E8F0'],
   skinTones: ['#FFDFC4', '#F1C27D', '#E0AC69', '#C68642', '#8D5524', '#5C3317'],
-  outfitColors: ['#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#334155', '#E11D48'],
+  outfitColors: ['#38BDF8', '#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#334155'],
 };
 
 export const PLAYER_COLORS = [
@@ -107,6 +107,7 @@ export interface PlayerLobbyPosition {
 
 export interface PlayerState {
   id: string;
+  accountId?: string;
   name: string;
   slotIndex: number;
   isBot: boolean;

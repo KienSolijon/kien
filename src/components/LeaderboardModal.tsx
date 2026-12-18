@@ -1,4 +1,4 @@
-import { ArrowLeft, RefreshCw, Trophy } from 'lucide-react';
+import { ArrowLeft, Crown, RefreshCw, Trophy } from 'lucide-react';
 import type { LeaderboardEntry } from '../game/types';
 
 interface LeaderboardModalProps {
@@ -57,7 +57,37 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        <div className="p-4 sm:p-6">
+        <div className="p-4 sm:p-6 space-y-4">
+          {entries[0] && entries[0].wins > 0 && (
+            <div
+              data-testid="leaderboard-top-leader"
+              className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-amber-50 border border-amber-300"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                  <Crown className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                    Current No. 1 on Leaderboard
+                  </div>
+                  <div className="text-sm font-extrabold text-slate-950 truncate flex items-center gap-1.5">
+                    <span>#1 {entries[0].displayName}</span>
+                    {entries[0].accountId === currentAccountId && (
+                      <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-300 text-amber-950">
+                        YOU
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="text-xs font-mono-num font-extrabold text-amber-900">
+                {entries[0].wins} {entries[0].wins === 1 ? 'Win' : 'Wins'} · {entries[0].gamesPlayed}{' '}
+                {entries[0].gamesPlayed === 1 ? 'Match' : 'Matches'}
+              </div>
+            </div>
+          )}
+
           {entries.length === 0 ? (
             <div className="text-center py-10 text-sm text-slate-500">
               No matches recorded yet. Finish a match to climb the rankings!
@@ -87,7 +117,7 @@ export function LeaderboardModal({
                     >
                       <div className="col-span-2 flex items-center gap-1.5 font-mono-num font-extrabold">
                         <span
-                          className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs ${
+                          className={`inline-flex items-center justify-center gap-0.5 min-w-7 h-7 px-1.5 rounded-lg text-xs ${
                             idx === 0
                               ? 'bg-amber-400 text-slate-950'
                               : idx === 1
@@ -97,7 +127,8 @@ export function LeaderboardModal({
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          #{idx + 1}
+                          {idx === 0 && <Crown className="w-3.5 h-3.5 shrink-0" />}
+                          <span>#{idx + 1}</span>
                         </span>
                       </div>
 

@@ -38,6 +38,7 @@ interface LobbyOverlayProps {
   onOpenLeaderboard: () => void;
   onOpenFriends: () => void;
   pendingSocialCount?: number;
+  topLeaderAccountId?: string | null;
   onLeaveRoom: () => void;
   onGoHome: () => void;
 }
@@ -59,6 +60,7 @@ export function LobbyOverlay({
   onOpenLeaderboard,
   onOpenFriends,
   pendingSocialCount = 0,
+  topLeaderAccountId = null,
   onLeaveRoom,
   onGoHome,
 }: LobbyOverlayProps) {
@@ -229,6 +231,14 @@ export function LobbyOverlay({
                       style={{ backgroundColor: p.avatar.outfitColor }}
                     />
                     <span className="font-semibold text-slate-900 truncate">{p.name}</span>
+                    {topLeaderAccountId && p.accountId === topLeaderAccountId && (
+                      <span
+                        title="No. 1 on Leaderboard"
+                        className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold font-mono-num shrink-0"
+                      >
+                        #1
+                      </span>
+                    )}
                     {p.isHost && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
                     {p.isBot && <Bot className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
                   </div>

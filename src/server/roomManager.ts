@@ -342,7 +342,7 @@ export class RoomManager {
   }
 
   private toPublicPlayer(p: InternalPlayer): PlayerState {
-    const { clientToken: _ignored, accountId: _ignoredAcc, ...rest } = p;
+    const { clientToken: _ignored, ...rest } = p;
     return rest;
   }
 

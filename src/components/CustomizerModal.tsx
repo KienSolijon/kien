@@ -292,11 +292,12 @@ export function CustomizerModal({
                 previewAnim={previewAnim}
                 onReady={() => setPreviewReady(true)}
               />
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
                 {(
                   [
                     { id: 'idle', label: 'Idle' },
                     { id: 'walk', label: 'Walk' },
+                    { id: 'climb', label: 'Climb' },
                     { id: 'emote', label: 'Emote' },
                     { id: 'victory', label: 'Dance' },
                   ] as const
@@ -305,7 +306,7 @@ export function CustomizerModal({
                     key={m.id}
                     type="button"
                     onClick={() => setPreviewAnim(m.id)}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`py-1.5 px-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       previewAnim === m.id
                         ? 'bg-slate-900 text-white'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
