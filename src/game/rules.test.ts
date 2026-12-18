@@ -9,6 +9,7 @@ import {
 import { generateRandomBoardLayout, tileToGrid, tileToWorld3D } from './boardData.ts';
 import { generateWildCardChoices, WILD_CARD_CATALOG } from './wildCards.ts';
 import {
+  applySkinPreset,
   AVATAR_SKIN_PRESETS,
   countPurchasedSkins,
   getLockedItemsInAvatar,
@@ -310,9 +311,18 @@ test('All 10 character skin presets are available and unlocked for free', () => 
     expectedIds
   );
   for (const preset of AVATAR_SKIN_PRESETS) {
-    const candidate = { ...DEFAULT_AVATAR, ...preset.patch };
+    const candidate = applySkinPreset(
+      { ...DEFAULT_AVATAR, emote: 'cheer', victoryDance: 'disco' },
+      preset.id
+    );
     assert.deepEqual(getLockedItemsInAvatar(candidate, []), []);
+    assert.equal(candidate.outfit, preset.patch.outfit);
+    assert.equal(candidate.hat, preset.patch.hat);
+    assert.equal(candidate.emote, 'cheer');
+    assert.equal(candidate.victoryDance, 'disco');
   }
+  const unchanged = applySkinPreset(DEFAULT_AVATAR, 'nonexistent_skin');
+  assert.deepEqual(unchanged, DEFAULT_AVATAR);
 });
 
 test('generateRandomBoardLayout produces disjoint snakes, ladders, and mode wild tiles', () => {

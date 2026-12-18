@@ -21,20 +21,17 @@ import {
   OUTFIT_CATALOG,
   SHOE_CATALOG,
   VICTORY_DANCE_CATALOG,
-  countPurchasedSkins,
+  applySkinPreset,
   getLockedItemsInAvatar,
-  getOwnedCatalogItems,
   getShopCatalogItems,
   isSkinUnlocked,
   type SkinCatalogItem,
   type SkinCategory,
 } from '../game/shopCatalog';
 import {
-  AVATAR_PALETTE_SWATCHES,
   DEFAULT_AVATAR,
   type AvatarConfig,
   type EmoteType,
-  type Hairstyle,
 } from '../game/types';
 import { AvatarPreviewCanvas } from '../three/AvatarPreviewCanvas';
 import type { CharacterAnimMode } from '../three/characterBuilder';
@@ -49,15 +46,6 @@ interface CustomizerModalProps {
   onSave: (avatar: AvatarConfig, playerName: string) => void;
   onClose: () => void;
 }
-
-const HAIRSTYLES: Array<{ id: Hairstyle; label: string }> = [
-  { id: 'spiky', label: 'Spiky' },
-  { id: 'bob', label: 'Bob' },
-  { id: 'mohawk', label: 'Mohawk' },
-  { id: 'ponytail', label: 'Ponytail' },
-  { id: 'curly', label: 'Curly' },
-  { id: 'crown_cut', label: 'Flat Top' },
-];
 
 const EMOTES: Array<{ id: EmoteType; label: string }> = [
   { id: 'wave', label: 'Wave' },
@@ -110,14 +98,6 @@ export function CustomizerModal({
   const showAvatarLoader = activeTab === 'studio' && (!avatarLoadDone || !previewReady);
 
   const lockedSelected = getLockedItemsInAvatar(draft, unlockedSkins);
-  const purchasedCount = countPurchasedSkins(unlockedSkins);
-
-  const ownedOutfits = getOwnedCatalogItems(OUTFIT_CATALOG, unlockedSkins);
-  const ownedHats = getOwnedCatalogItems(HAT_CATALOG, unlockedSkins);
-  const ownedGlasses = getOwnedCatalogItems(GLASSES_CATALOG, unlockedSkins);
-  const ownedAccessories = getOwnedCatalogItems(ACCESSORY_CATALOG, unlockedSkins);
-  const ownedShoes = getOwnedCatalogItems(SHOE_CATALOG, unlockedSkins);
-  const ownedDances = getOwnedCatalogItems(VICTORY_DANCE_CATALOG, unlockedSkins);
 
   const shopOutfits = getShopCatalogItems(OUTFIT_CATALOG, unlockedSkins);
   const shopHats = getShopCatalogItems(HAT_CATALOG, unlockedSkins);
@@ -162,21 +142,13 @@ export function CustomizerModal({
   };
 
   const randomizeOwned = () => {
-    const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const preset = AVATAR_SKIN_PRESETS[Math.floor(Math.random() * AVATAR_SKIN_PRESETS.length)];
+    const emote = EMOTES[Math.floor(Math.random() * EMOTES.length)].id;
     setShopNotice(null);
-    setDraft({
-      hairstyle: pick(HAIRSTYLES).id,
-      hairColor: pick(AVATAR_PALETTE_SWATCHES.hairColors),
-      skinTone: pick(AVATAR_PALETTE_SWATCHES.skinTones),
-      outfit: pick(ownedOutfits).id,
-      outfitColor: pick(AVATAR_PALETTE_SWATCHES.outfitColors),
-      hat: pick(ownedHats).id,
-      glasses: pick(ownedGlasses).id,
-      accessory: pick(ownedAccessories).id,
-      shoes: pick(ownedShoes).id,
-      emote: pick(EMOTES).id,
-      victoryDance: pick(ownedDances).id,
-    });
+    setDraft((prev) => ({
+      ...applySkinPreset({ ...DEFAULT_AVATAR, victoryDance: prev.victoryDance }, preset.id),
+      emote,
+    }));
   };
 
   const handleBuyCoinItem = (item: SkinCatalogItem) => {
@@ -406,22 +378,18 @@ export function CustomizerModal({
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-950 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-semibold">
                       <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                      Showing only your owned &amp; purchased skins ({purchasedCount} purchased)
+                      Choose from the 10 signature character skins
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('shop')}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 cursor-pointer"
-                    >
-                      Get More in Shop
-                    </button>
+                    <span className="text-[11px] font-bold text-emerald-800 shrink-0">
+                      10 Skins Unlocked
+                    </span>
                   </div>
 
                   <div>
-                    <div className="text-xs font-semibold text-slate-600 mb-1.5">
-                      Character Skins (1-Click Full Look)
+                    <div className="text-xs font-semibold text-slate-600 mb-2">
+                      Character Skins (10 Full Characters)
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-2 gap-2.5">
                       {AVATAR_SKIN_PRESETS.map((preset) => {
                         const isActive =
                           draft.outfit === preset.patch.outfit && draft.hat === preset.patch.hat;
@@ -431,130 +399,36 @@ export function CustomizerModal({
                             type="button"
                             data-testid={`skin-preset-${preset.id}`}
                             onClick={() =>
-                              setDraft((prev) => ({
-                                ...prev,
-                                ...preset.patch,
-                              }))
+                              setDraft((prev) =>
+                                applySkinPreset(
+                                  {
+                                    ...DEFAULT_AVATAR,
+                                    emote: prev.emote,
+                                    victoryDance: prev.victoryDance,
+                                  },
+                                  preset.id
+                                )
+                              )
                             }
-                            className={`px-2 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                            className={`px-3.5 py-3 rounded-xl text-sm font-bold flex items-center justify-between gap-2 border transition-colors cursor-pointer ${
                               isActive
                                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                                 : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
                             }`}
                           >
-                            <span
-                              className="w-3 h-3 rounded-full shrink-0 border border-black/15"
-                              style={{ backgroundColor: preset.accentColor }}
-                            />
-                            <span className="whitespace-nowrap">{preset.label}</span>
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="w-4 h-4 rounded-full shrink-0 border border-black/15"
+                                style={{ backgroundColor: preset.accentColor }}
+                              />
+                              <span className="truncate">{preset.label}</span>
+                            </span>
+                            {isActive && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
                           </button>
                         );
                       })}
                     </div>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-600 mb-1.5">Skin Tone</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {AVATAR_PALETTE_SWATCHES.skinTones.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={`Skin tone ${c}`}
-                            onClick={() => setDraft({ ...draft, skinTone: c })}
-                            style={{ backgroundColor: c }}
-                            className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                              draft.skinTone === c ? 'border-slate-950 scale-110' : 'border-slate-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-slate-600 mb-1.5">Hair Color</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {AVATAR_PALETTE_SWATCHES.hairColors.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={`Hair color ${c}`}
-                            onClick={() => setDraft({ ...draft, hairColor: c })}
-                            style={{ backgroundColor: c }}
-                            className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                              draft.hairColor === c ? 'border-slate-950 scale-110' : 'border-slate-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-slate-600 mb-1.5">Outfit Color</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {AVATAR_PALETTE_SWATCHES.outfitColors.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={`Outfit color ${c}`}
-                            onClick={() => setDraft({ ...draft, outfitColor: c })}
-                            style={{ backgroundColor: c }}
-                            className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                              draft.outfitColor === c ? 'border-slate-950 scale-110' : 'border-slate-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <FreeOptionRow
-                    label="Hairstyle"
-                    options={HAIRSTYLES}
-                    value={draft.hairstyle}
-                    onChange={(hairstyle) => setDraft({ ...draft, hairstyle })}
-                  />
-
-                  <ShopOptionRow
-                    label="My Outfits"
-                    items={ownedOutfits}
-                    value={draft.outfit}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(outfit) => setDraft({ ...draft, outfit })}
-                  />
-
-                  <ShopOptionRow
-                    label="My Hats & Crowns"
-                    items={ownedHats}
-                    value={draft.hat}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(hat) => setDraft({ ...draft, hat })}
-                  />
-
-                  <ShopOptionRow
-                    label="My Glasses & Visors"
-                    items={ownedGlasses}
-                    value={draft.glasses}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(glasses) => setDraft({ ...draft, glasses })}
-                  />
-
-                  <ShopOptionRow
-                    label="My Accessories & Wings"
-                    items={ownedAccessories}
-                    value={draft.accessory}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(accessory) => setDraft({ ...draft, accessory })}
-                  />
-
-                  <ShopOptionRow
-                    label="My Shoes & Rockets"
-                    items={ownedShoes}
-                    value={draft.shoes}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(shoes) => setDraft({ ...draft, shoes })}
-                  />
 
                   <FreeOptionRow
                     label="Signature Emote"
@@ -563,17 +437,6 @@ export function CustomizerModal({
                     onChange={(emote) => {
                       setDraft({ ...draft, emote });
                       setPreviewAnim('emote');
-                    }}
-                  />
-
-                  <ShopOptionRow
-                    label="My Victory Dances"
-                    items={ownedDances}
-                    value={draft.victoryDance}
-                    unlockedSkins={unlockedSkins}
-                    onSelect={(victoryDance) => {
-                      setDraft({ ...draft, victoryDance });
-                      setPreviewAnim('victory');
                     }}
                   />
                 </>

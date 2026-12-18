@@ -14,6 +14,7 @@ import {
   Trophy,
   User as UserIcon,
   AlertCircle,
+  BookOpen,
   X,
 } from 'lucide-react';
 import type { MapTheme } from '../game/types';
@@ -46,6 +47,7 @@ interface TitleScreenProps {
   onOpenShop: () => void;
   onOpenLeaderboard: () => void;
   onOpenFriends: () => void;
+  onOpenGuide: () => void;
   pendingSocialCount?: number;
   keyboardActive?: boolean;
 }
@@ -65,6 +67,7 @@ export function TitleScreen({
   onOpenShop,
   onOpenLeaderboard,
   onOpenFriends,
+  onOpenGuide,
   pendingSocialCount = 0,
   keyboardActive = true,
 }: TitleScreenProps) {
@@ -84,8 +87,17 @@ export function TitleScreen({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between gap-3 p-3 sm:p-6 md:p-8 lg:p-10 overflow-y-auto">
-      {/* Top right quick social, leaderboard, shop & coins bar */}
+      {/* Top right quick guide, social, leaderboard, shop & coins bar */}
       <div className="flex flex-wrap justify-center sm:justify-end items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          data-testid="title-guide-btn"
+          className="flex items-center gap-1.5 bg-white/95 hover:bg-white text-slate-900 border border-slate-200 rounded-xl px-3 sm:px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+        >
+          <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>Cards &amp; Disasters</span>
+        </button>
         <button
           type="button"
           onClick={onOpenLeaderboard}

@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { CustomizerModal } from './components/CustomizerModal';
 import { FriendsModal } from './components/FriendsModal';
+import { GameGuideModal } from './components/GameGuideModal';
 import { GameHud } from './components/GameHud';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -102,6 +103,7 @@ function MainApp() {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showFriends, setShowFriends] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [firestoreLeaderboard, setFirestoreLeaderboard] = useState<
     Array<{
       accountId: string;
@@ -692,8 +694,19 @@ function MainApp() {
             soundEngine.playClick();
             setShowFriends(true);
           }}
+          onOpenGuide={() => {
+            soundEngine.playClick();
+            setShowGuide(true);
+          }}
           pendingSocialCount={pendingSocialCount}
-          keyboardActive={!showSplash}
+          keyboardActive={
+            !showSplash &&
+            !showGuide &&
+            !showSettings &&
+            !showLeaderboard &&
+            !showFriends &&
+            !showCustomizer
+          }
         />
       )}
 
@@ -1047,6 +1060,15 @@ function MainApp() {
           onClose={() => {
             soundEngine.playClick();
             setShowSettings(false);
+          }}
+        />
+      )}
+
+      {showGuide && (
+        <GameGuideModal
+          onClose={() => {
+            soundEngine.playClick();
+            setShowGuide(false);
           }}
         />
       )}

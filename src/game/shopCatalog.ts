@@ -258,6 +258,15 @@ export const AVATAR_SKIN_PRESETS: AvatarSkinPreset[] = [
   },
 ];
 
+export function applySkinPreset(current: AvatarConfig, presetId: string): AvatarConfig {
+  const preset = AVATAR_SKIN_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return current;
+  return {
+    ...current,
+    ...preset.patch,
+  };
+}
+
 export const ALL_SKIN_ITEMS: SkinCatalogItem[] = [
   ...OUTFIT_CATALOG,
   ...HAT_CATALOG,

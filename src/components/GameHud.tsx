@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -17,6 +18,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Settings,
   Shield,
   ShoppingBag,
   Snowflake,
@@ -93,6 +95,32 @@ export function GameHud({
   const [secondsLeft, setSecondsLeft] = useState(25);
   const [showVictoryModal, setShowVictoryModal] = useState(false);
   const [celebrationLeft, setCelebrationLeft] = useState(6);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [pendingExitAction, setPendingExitAction] = useState<'home' | 'leave' | null>(null);
+  const settingsDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const requestExit = (action: 'home' | 'leave') => {
+    setSettingsMenuOpen(false);
+    if (room.phase === 'finished') {
+      if (action === 'home') {
+        onGoHome();
+      } else {
+        onLeaveMatch();
+      }
+      return;
+    }
+    setPendingExitAction(action);
+  };
+
+  const confirmPendingExit = () => {
+    const action = pendingExitAction;
+    setPendingExitAction(null);
+    if (action === 'home') {
+      onGoHome();
+    } else if (action === 'leave') {
+      onLeaveMatch();
+    }
+  };
 
   const activePlayer = room.players[room.currentTurnIndex];
   const isMyTurn = !isSpectator && activePlayer?.id === playerId;
@@ -149,18 +177,44 @@ export function GameHud({
   }, [revealedCardId, canLocalDismissWildCard]);
 
   useEffect(() => {
+    if (!settingsMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        settingsDropdownRef.current &&
+        !settingsDropdownRef.current.contains(e.target as Node)
+      ) {
+        setSettingsMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    return () => window.removeEventListener('mousedown', handlePointerDown);
+  }, [settingsMenuOpen]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if ((e.code === 'Space' || e.code === 'Enter') && tapDismissReady && canLocalDismissWildCard) {
+      if (e.code === 'Escape') {
+        if (pendingExitAction) {
+          e.preventDefault();
+          setPendingExitAction(null);
+          return;
+        }
+        if (settingsMenuOpen) {
+          e.preventDefault();
+          setSettingsMenuOpen(false);
+          return;
+        }
+        onTogglePause();
+      } else if ((e.code === 'Space' || e.code === 'Enter') && tapDismissReady && canLocalDismissWildCard) {
         e.preventDefault();
         onDismissWildCard();
-      } else if (e.code === 'Space' && canRoll) {
+      } else if (e.code === 'Space' && canRoll && !pendingExitAction) {
         e.preventDefault();
         onRollDice();
       } else if (e.code === 'KeyM') {
         onToggleMute();
-      } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      } else if (e.code === 'KeyP') {
         onTogglePause();
       } else if (e.code === 'KeyH') {
         setHudCollapsed((v) => !v);
@@ -168,7 +222,17 @@ export function GameHud({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canRoll, tapDismissReady, canLocalDismissWildCard, onDismissWildCard, onRollDice, onToggleMute, onTogglePause]);
+  }, [
+    canRoll,
+    tapDismissReady,
+    canLocalDismissWildCard,
+    onDismissWildCard,
+    onRollDice,
+    onToggleMute,
+    onTogglePause,
+    pendingExitAction,
+    settingsMenuOpen,
+  ]);
 
   // Sorted podium standings for Victory modal & leader detection
   const standings = [...room.players].sort((a, b) => b.tile - a.tile);
@@ -319,20 +383,30 @@ export function GameHud({
           )}
         </div>
 
-        {/* Right utility buttons */}
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
+        {/* Consolidated Top-Right Settings Dropdown */}
+        <div
+          ref={settingsDropdownRef}
+          className="pointer-events-auto relative shrink-0 ml-auto"
+        >
           <button
             type="button"
             tabIndex={-1}
             onClick={(e) => {
               e.currentTarget.blur();
-              onOpenFriends();
+              setSettingsMenuOpen((v) => !v);
             }}
-            aria-label="Open friends and join requests"
-            className="relative px-2.5 sm:px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+            aria-label="Match settings"
+            aria-haspopup="menu"
+            aria-expanded={settingsMenuOpen}
+            data-testid="hud-settings-dropdown-btn"
+            className="relative px-3 py-2.5 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 flex items-center gap-1.5 shadow-md cursor-pointer"
           >
-            <Users className="w-4 h-4 text-sky-600" />
-            <span className="hidden sm:inline">Friends</span>
+            <Settings className="w-4 h-4 text-slate-800" />
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
+                settingsMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
             {pendingSocialCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold font-mono-num">
                 {pendingSocialCount}
@@ -340,103 +414,178 @@ export function GameHud({
             )}
           </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenLeaderboard();
-            }}
-            aria-label="Open global leaderboard"
-            className="px-2.5 sm:px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <Trophy className="w-4 h-4 text-amber-500" />
-            <span className="hidden sm:inline">Wins</span>
-          </button>
+          {settingsMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Match settings menu"
+              data-testid="hud-settings-menu"
+              className="absolute right-0 mt-2 w-60 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl shadow-2xl p-1.5 z-40 max-h-[calc(100vh-5rem)] overflow-y-auto space-y-0.5"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSettingsMenuOpen(false);
+                  onTogglePause();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  {isPaused ? <Play className="w-4 h-4 text-amber-600" /> : <Pause className="w-4 h-4 text-slate-700" />}
+                  <span>{isPaused ? 'Resume Match' : 'Pause Match'}</span>
+                </span>
+                <span className="text-[10px] font-semibold text-slate-400">P</span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setShowLeaderboard((v) => !v);
-            }}
-            aria-label={showLeaderboard ? 'Hide 1 to 100 leaderboard' : 'Show 1 to 100 leaderboard'}
-            className="px-2.5 sm:px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <ListOrdered className="w-4 h-4 text-amber-600" />
-            <span className="hidden sm:inline">1–100 Rank</span>
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleMute();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  {muted ? (
+                    <VolumeX className="w-4 h-4 text-rose-600" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-slate-700" />
+                  )}
+                  <span>Sound</span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {muted ? 'Muted' : 'On'}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onCycleCamera();
-            }}
-            aria-label={`Camera mode: ${cameraPreset}`}
-            className="px-2.5 sm:px-3 py-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <Camera className="w-4 h-4 text-sky-600" />
-            <span className="capitalize hidden sm:inline">
-              {cameraPreset === 'free' ? 'Still' : cameraPreset}
-            </span>
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCycleCamera();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-sky-600" />
+                  <span>Camera</span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 capitalize">
+                  {cameraPreset === 'free' ? 'Still' : cameraPreset}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleMute();
-            }}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="p-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 shadow-sm cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-600" /> : <Volume2 className="w-4 h-4" />}
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowLeaderboard((v) => !v);
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <ListOrdered className="w-4 h-4 text-amber-600" />
+                  <span>1–100 Rank</span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {showLeaderboard ? 'Shown' : 'Hidden'}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onTogglePause();
-            }}
-            aria-label="Pause menu"
-            className="p-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 shadow-sm cursor-pointer"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setHudCollapsed((v) => !v);
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  {hudCollapsed ? (
+                    <ChevronUp className="w-4 h-4 text-slate-700" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-700" />
+                  )}
+                  <span>HUD Panels</span>
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {hudCollapsed ? 'Hidden' : 'Shown'}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setHudCollapsed((v) => !v);
-            }}
-            aria-label={hudCollapsed ? 'Show HUD' : 'Hide HUD'}
-            className="p-2 rounded-xl bg-white/95 hover:bg-white border border-slate-200 text-slate-800 shadow-sm cursor-pointer"
-          >
-            {hudCollapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+              <div className="my-1 border-t border-slate-200" />
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onGoHome();
-            }}
-            aria-label="Return to Home screen"
-            data-testid="hud-home-btn"
-            className="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <Home className="w-4 h-4" />
-            <span className="hidden sm:inline">Home</span>
-          </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSettingsMenuOpen(false);
+                  onOpenFriends();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-sky-600" />
+                  <span>Friends</span>
+                </span>
+                {pendingSocialCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold font-mono-num">
+                    {pendingSocialCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSettingsMenuOpen(false);
+                  onOpenLeaderboard();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-2 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4 text-amber-500" />
+                <span>Leaderboard</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSettingsMenuOpen(false);
+                  onOpenShop();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-2 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4 text-amber-600" />
+                <span>Skin Shop</span>
+              </button>
+
+              <div className="my-1 border-t border-slate-200" />
+
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="hud-leave-match-btn"
+                onClick={() => requestExit('leave')}
+                className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 text-xs font-bold flex items-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Leave Match</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="hud-home-btn"
+                onClick={() => requestExit('home')}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+                <span>Home</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -806,7 +955,7 @@ export function GameHud({
                   </button>
                   <button
                     type="button"
-                    onClick={onLeaveMatch}
+                    onClick={() => requestExit('leave')}
                     aria-label="Leave spectate"
                     className="px-3 py-2.5 rounded-xl bg-slate-200 hover:bg-rose-100 text-slate-800 hover:text-rose-700 font-bold text-xs flex items-center gap-1 cursor-pointer"
                   >
@@ -873,10 +1022,54 @@ export function GameHud({
               </button>
               <button
                 type="button"
-                onClick={onLeaveMatch}
+                onClick={() => requestExit('leave')}
                 className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-800 hover:text-rose-700 font-bold text-sm cursor-pointer"
               >
                 Leave Match
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Game Warning Confirmation Dialog */}
+      {pendingExitAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave Game Confirmation"
+          data-testid="leave-game-warning-modal"
+          className="fixed inset-0 z-50 bg-slate-950/75 pointer-events-auto flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-extrabold text-slate-900">
+                Are you sure you want to leave the game?
+              </h2>
+              <p className="text-xs text-slate-600">
+                Your current match progress in this room will end if you return to the{' '}
+                {pendingExitAction === 'home' ? 'home screen' : 'lobby finder'} now.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="cancel-leave-game-btn"
+                onClick={() => setPendingExitAction(null)}
+                className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-sm cursor-pointer"
+              >
+                Stay in Game
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-leave-game-btn"
+                onClick={confirmPendingExit}
+                className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm cursor-pointer"
+              >
+                Yes, Leave Game
               </button>
             </div>
           </div>
