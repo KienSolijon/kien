@@ -128,12 +128,14 @@ function MainApp() {
   const presence = useMemo(
     () => ({
       accountId,
+      previousGuestId: user ? guestAccountIdRef.current : undefined,
+      ready: authReady,
       displayName: playerName,
       avatar,
       wins,
       gamesPlayed,
     }),
-    [accountId, playerName, avatar, wins, gamesPlayed]
+    [accountId, user, authReady, playerName, avatar, wins, gamesPlayed]
   );
 
   const mp = useMultiplayer(
@@ -151,6 +153,14 @@ function MainApp() {
     presence
   );
 
+  const latestStatsRef = useRef({
+    playerName,
+    avatar,
+    wins,
+    gamesPlayed,
+  });
+  latestStatsRef.current = { playerName, avatar, wins, gamesPlayed };
+
   // Subscribe to Firebase Auth & load persistent avatar profile
   useEffect(() => {
     const safetyTimer = window.setTimeout(() => {
@@ -162,28 +172,40 @@ function MainApp() {
       setUser(authUser);
       setAuthReady(true);
       if (authUser) {
+        const current = latestStatsRef.current;
+        let lbName = current.playerName;
+        let lbColor = current.avatar.outfitColor;
+        let lbWins = current.wins;
+        let lbGames = Math.max(current.gamesPlayed, current.wins);
+
         try {
-          const profile = await loadOrCreateUserProfile(authUser, avatar);
-          setUserProfile(profile);
+          const profile = await loadOrCreateUserProfile(authUser, current.avatar);
+          const mergedWins = Math.max(profile.wins, current.wins);
+          const mergedGames = Math.max(profile.gamesPlayed, current.gamesPlayed, mergedWins);
+          const nextProfile = { ...profile, wins: mergedWins, gamesPlayed: mergedGames };
+          setUserProfile(nextProfile);
           setPlayerName(profile.displayName);
           setAvatar(profile.avatar);
           setCoins(profile.coins);
           setUnlockedSkins(profile.unlockedSkins);
-          const mergedWins = Math.max(profile.wins, wins);
-          const mergedGames = Math.max(profile.gamesPlayed, gamesPlayed);
           setWins(mergedWins);
           setGamesPlayed(mergedGames);
           saveLocalProfile(profile.displayName, profile.avatar, profile.coins, profile.unlockedSkins, {
             wins: mergedWins,
             gamesPlayed: mergedGames,
           });
-          void syncLeaderboardEntry(
-            authUser,
-            profile.displayName,
-            profile.avatar.outfitColor,
-            mergedWins,
-            mergedGames
-          ).catch(() => {});
+          lbName = profile.displayName;
+          lbColor = profile.avatar.outfitColor;
+          lbWins = mergedWins;
+          lbGames = mergedGames;
+        } catch {
+          // handled by handleFirestoreError logging; still sync leaderboard with current stats
+        }
+
+        try {
+          await syncLeaderboardEntry(authUser, lbName, lbColor, lbWins, lbGames);
+          const rows = await fetchFirestoreLeaderboard();
+          setFirestoreLeaderboard(rows);
         } catch {
           // handled by handleFirestoreError logging
         }
@@ -196,7 +218,6 @@ function MainApp() {
       window.clearTimeout(safetyTimer);
       unsubscribe();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Animate splash loading progress & dismiss cleanly once Firebase auth state resolves
@@ -305,6 +326,16 @@ function MainApp() {
         const sorted = [...mp.room.players].sort((a, b) => b.tile - a.tile);
         const placement = Math.max(1, sorted.findIndex((p) => p.id === mp.playerId) + 1);
         const winner = mp.room.players.find((p) => p.id === mp.room?.winnerId);
+        setUserProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                wins: nextWins,
+                gamesPlayed: nextGames,
+                coins: nextCoins,
+              }
+            : prev
+        );
         void recordMatchHistory(
           user,
           {
@@ -316,7 +347,8 @@ function MainApp() {
           },
           won,
           userProfile,
-          earned
+          earned,
+          { wins: nextWins, gamesPlayed: nextGames, coins: nextCoins }
         ).catch(() => {});
         void syncLeaderboardEntry(
           user,
@@ -324,7 +356,10 @@ function MainApp() {
           avatar.outfitColor,
           nextWins,
           nextGames
-        ).catch(() => {});
+        )
+          .then(() => fetchFirestoreLeaderboard())
+          .then((rows) => setFirestoreLeaderboard(rows))
+          .catch(() => {});
       }
     }
   }, [mp.room, mp.playerId, mp.isSpectator, user, userProfile, playerName, avatar, unlockedSkins, coins, wins, gamesPlayed]);
@@ -353,14 +388,22 @@ function MainApp() {
 
   const mergedLeaderboard = useMemo<LeaderboardEntry[]>(() => {
     const byId = new Map<string, LeaderboardEntry>();
+    const staleGuestId = user ? guestAccountIdRef.current : null;
+
     for (const row of mp.socialState.leaderboard) {
+      if (staleGuestId && row.accountId === staleGuestId) continue;
       byId.set(row.accountId, { ...row });
     }
     for (const fRow of firestoreLeaderboard) {
+      if (staleGuestId && fRow.accountId === staleGuestId) continue;
       const existing = byId.get(fRow.accountId);
       if (existing) {
         existing.wins = Math.max(existing.wins, fRow.wins);
-        existing.gamesPlayed = Math.max(existing.gamesPlayed, fRow.gamesPlayed);
+        existing.gamesPlayed = Math.max(existing.gamesPlayed, fRow.gamesPlayed, existing.wins);
+        if (!existing.online && fRow.displayName) {
+          existing.displayName = fRow.displayName;
+          existing.outfitColor = fRow.outfitColor;
+        }
       } else {
         byId.set(fRow.accountId, {
           accountId: fRow.accountId,
@@ -368,19 +411,54 @@ function MainApp() {
           friendCode: '',
           outfitColor: fRow.outfitColor,
           wins: fRow.wins,
-          gamesPlayed: fRow.gamesPlayed,
+          gamesPlayed: Math.max(fRow.gamesPlayed, fRow.wins),
           online: fRow.accountId === accountId,
           updatedAt: Date.now(),
         });
       }
     }
-    return Array.from(byId.values()).sort(
-      (a, b) =>
-        b.wins - a.wins ||
-        b.gamesPlayed - a.gamesPlayed ||
-        Number(b.online) - Number(a.online)
-    );
-  }, [mp.socialState.leaderboard, firestoreLeaderboard, accountId]);
+
+    // Ensure the current player's own stats are never stale or hidden
+    const selfEntry = byId.get(accountId);
+    if (selfEntry) {
+      selfEntry.displayName = playerName || selfEntry.displayName;
+      selfEntry.outfitColor = avatar.outfitColor || selfEntry.outfitColor;
+      selfEntry.wins = Math.max(selfEntry.wins, wins);
+      selfEntry.gamesPlayed = Math.max(selfEntry.gamesPlayed, gamesPlayed, selfEntry.wins);
+      selfEntry.online = true;
+    } else if (wins > 0 || gamesPlayed > 0) {
+      byId.set(accountId, {
+        accountId,
+        displayName: playerName,
+        friendCode: mp.socialState.myFriendCode,
+        outfitColor: avatar.outfitColor,
+        wins,
+        gamesPlayed: Math.max(gamesPlayed, wins),
+        online: true,
+        updatedAt: Date.now(),
+      });
+    }
+
+    return Array.from(byId.values())
+      .filter((entry) => entry.wins > 0 || entry.gamesPlayed > 0)
+      .sort(
+        (a, b) =>
+          b.wins - a.wins ||
+          b.gamesPlayed - a.gamesPlayed ||
+          Number(b.online) - Number(a.online) ||
+          a.accountId.localeCompare(b.accountId)
+      );
+  }, [
+    mp.socialState.leaderboard,
+    mp.socialState.myFriendCode,
+    firestoreLeaderboard,
+    accountId,
+    user,
+    playerName,
+    avatar.outfitColor,
+    wins,
+    gamesPlayed,
+  ]);
 
   const pendingSocialCount =
     mp.socialState.incomingFriendRequests.length +
@@ -444,9 +522,10 @@ function MainApp() {
       }
       if (user) {
         void saveUserProfile(user, nextName, nextAvatar, { coins, unlockedSkins }).catch(() => {});
-        void syncLeaderboardEntry(user, nextName, nextAvatar.outfitColor, wins, gamesPlayed).catch(
-          () => {}
-        );
+        void syncLeaderboardEntry(user, nextName, nextAvatar.outfitColor, wins, gamesPlayed)
+          .then(() => fetchFirestoreLeaderboard())
+          .then((rows) => setFirestoreLeaderboard(rows))
+          .catch(() => {});
       }
       setShowCustomizer(false);
     },
@@ -463,9 +542,10 @@ function MainApp() {
       }
       if (user) {
         void saveUserProfile(user, nextName, avatar, { coins, unlockedSkins }).catch(() => {});
-        void syncLeaderboardEntry(user, nextName, avatar.outfitColor, wins, gamesPlayed).catch(
-          () => {}
-        );
+        void syncLeaderboardEntry(user, nextName, avatar.outfitColor, wins, gamesPlayed)
+          .then(() => fetchFirestoreLeaderboard())
+          .then((rows) => setFirestoreLeaderboard(rows))
+          .catch(() => {});
       }
     },
     [mp, user, avatar, coins, unlockedSkins, wins, gamesPlayed]

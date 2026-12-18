@@ -132,6 +132,8 @@ export interface MultiplayerEvents {
 
 export interface PresenceProfile {
   accountId: string;
+  previousGuestId?: string;
+  ready?: boolean;
   displayName: string;
   avatar: AvatarConfig;
   wins: number;
@@ -193,9 +195,11 @@ export function useMultiplayer(events: MultiplayerEvents, presence: PresenceProf
 
   const emitPresence = useCallback((ws?: WebSocket | null) => {
     const p = presenceRef.current;
+    if (p.ready === false) return;
     const payload: ClientToServerMessage = {
       type: 'register_presence',
       accountId: p.accountId,
+      previousGuestId: p.previousGuestId,
       displayName: p.displayName,
       friendCode: friendCodeRef.current,
       avatar: p.avatar,
@@ -334,12 +338,14 @@ export function useMultiplayer(events: MultiplayerEvents, presence: PresenceProf
   // Re-sync presence when player signs in, edits name/avatar, or updates stats
   const avatarKey = JSON.stringify(presence.avatar);
   useEffect(() => {
-    if (connected) {
+    if (connected && presence.ready !== false) {
       emitPresence();
     }
   }, [
     connected,
+    presence.ready,
     presence.accountId,
+    presence.previousGuestId,
     presence.displayName,
     presence.wins,
     presence.gamesPlayed,

@@ -203,6 +203,7 @@ test('RoomManager dismissWildCard immediately closes revealed Wild Card without 
   manager.startMatch(created.room.code, created.playerId);
   const room = manager.getRoom(created.room.code)!;
 
+  room.wildTiles = [12];
   room.phase = 'wild_card';
   room.wildCardSession = {
     playerId: created.playerId,
@@ -450,4 +451,56 @@ test('SocialManager tracks leaderboard wins/matches, friend requests, online sta
   assert.equal(popped?.fromAccountId, 'acc_bob');
 
   manager.leaveRoom(created.room.code, created.playerId);
+});
+
+test('SocialManager migrates guest profile to signed-in account and keeps single #1 leader', async () => {
+  const { SocialManager } = await import('./socialManager.ts');
+  const social = new SocialManager({ persistPath: null });
+
+  social.registerPresence({
+    accountId: 'guest_temp123',
+    displayName: 'Hero',
+    friendCode: 'GUEST1',
+    avatar: DEFAULT_AVATAR,
+    wins: 3,
+    gamesPlayed: 5,
+  });
+  social.registerPresence({
+    accountId: 'acc_rival',
+    displayName: 'Rival',
+    friendCode: 'RIVAL2',
+    avatar: DEFAULT_AVATAR,
+    wins: 2,
+    gamesPlayed: 4,
+  });
+  social.registerPresence({
+    accountId: 'acc_third',
+    displayName: 'RunnerUp',
+    friendCode: 'RUN333',
+    avatar: DEFAULT_AVATAR,
+    wins: 1,
+    gamesPlayed: 3,
+  });
+
+  // User signs into persistent account and passes previousGuestId
+  social.registerPresence({
+    accountId: 'acc_hero',
+    previousGuestId: 'guest_temp123',
+    displayName: 'Hero',
+    friendCode: 'HERO99',
+    avatar: DEFAULT_AVATAR,
+    wins: 3,
+    gamesPlayed: 5,
+  });
+
+  const lb = social.getLeaderboard(
+    [{ accountId: 'acc_hero', clientToken: 't1', roomCode: null, playerId: null }],
+    () => undefined
+  );
+  assert.equal(lb.length, 3);
+  assert.equal(lb.some((e) => e.accountId === 'guest_temp123'), false);
+  assert.equal(lb[0]?.accountId, 'acc_hero');
+  assert.equal(lb[0]?.wins, 3);
+  assert.equal(lb[1]?.accountId, 'acc_rival');
+  assert.equal(lb[1]?.wins, 2);
 });

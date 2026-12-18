@@ -165,11 +165,18 @@ async function startServer() {
 
       switch (msg.type) {
         case 'register_presence': {
+          const prevAccountId = meta.accountId;
           meta.accountId = msg.accountId || meta.accountId;
           meta.clientToken = msg.clientToken || meta.clientToken;
           if (meta.accountId) {
+            const guestToMigrate =
+              msg.previousGuestId ||
+              (prevAccountId && prevAccountId.startsWith('guest_') && prevAccountId !== meta.accountId
+                ? prevAccountId
+                : undefined);
             socialManager.registerPresence({
               accountId: meta.accountId,
+              previousGuestId: guestToMigrate,
               displayName: msg.displayName,
               friendCode: msg.friendCode,
               avatar: msg.avatar,

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   ACCESSORY_CATALOG,
+  AVATAR_SKIN_PRESETS,
   GLASSES_CATALOG,
   HAT_CATALOG,
   OUTFIT_CATALOG,
@@ -414,6 +415,42 @@ export function CustomizerModal({
                     >
                       Get More in Shop
                     </button>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-semibold text-slate-600 mb-1.5">
+                      Character Skins (1-Click Full Look)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                      {AVATAR_SKIN_PRESETS.map((preset) => {
+                        const isActive =
+                          draft.outfit === preset.patch.outfit && draft.hat === preset.patch.hat;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`skin-preset-${preset.id}`}
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                ...preset.patch,
+                              }))
+                            }
+                            className={`px-2 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-black/15"
+                              style={{ backgroundColor: preset.accentColor }}
+                            />
+                            <span className="whitespace-nowrap">{preset.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

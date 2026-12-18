@@ -550,11 +550,12 @@ export class GameSceneManager {
       outfitColor: string;
       hat: AvatarConfig['hat'];
       accessory: AvatarConfig['accessory'];
+      shoes: AvatarConfig['shoes'];
     }> = [
-      { id: 'show_1', tile: 1, outfit: 'mecha', outfitColor: '#38BDF8', hat: 'helmet', accessory: 'none' },
-      { id: 'show_2', tile: 22, outfit: 'royal', outfitColor: '#F59E0B', hat: 'crown', accessory: 'cape' },
-      { id: 'show_3', tile: 41, outfit: 'wizard', outfitColor: '#10B981', hat: 'wizard_hat', accessory: 'none' },
-      { id: 'show_4', tile: 76, outfit: 'explorer', outfitColor: '#EC4899', hat: 'tophat', accessory: 'backpack' },
+      { id: 'show_1', tile: 1, outfit: 'mecha', outfitColor: '#38BDF8', hat: 'helmet', accessory: 'none', shoes: 'sneakers' },
+      { id: 'show_2', tile: 22, outfit: 'dino', outfitColor: '#84CC16', hat: 'dino_hood', accessory: 'none', shoes: 'sneakers' },
+      { id: 'show_3', tile: 41, outfit: 'cyber', outfitColor: '#EC4899', hat: 'cyber_helmet', accessory: 'none', shoes: 'sneakers' },
+      { id: 'show_4', tile: 76, outfit: 'shadow', outfitColor: '#1E293B', hat: 'ninja_hood', accessory: 'katana', shoes: 'sneakers' },
     ];
     for (let i = 0; i < demoAvatars.length; i++) {
       const d = demoAvatars[i];
@@ -569,7 +570,7 @@ export class GameSceneManager {
             hat: d.hat,
             glasses: 'none',
             accessory: d.accessory,
-            shoes: 'sneakers',
+            shoes: d.shoes,
             emote: 'wave',
             victoryDance: 'spin_jump',
           },

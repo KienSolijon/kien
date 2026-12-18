@@ -108,8 +108,58 @@ export class SocialManager {
     return code;
   }
 
+  public migrateGuestProfile(guestAccountId: string | undefined, targetAccountId: string) {
+    if (
+      !guestAccountId ||
+      !guestAccountId.startsWith('guest_') ||
+      !targetAccountId ||
+      targetAccountId.startsWith('guest_') ||
+      guestAccountId === targetAccountId
+    ) {
+      return;
+    }
+
+    const guest = this.profiles.get(guestAccountId);
+    if (!guest) return;
+
+    const target = this.profiles.get(targetAccountId);
+    if (target) {
+      target.wins = Math.max(target.wins, guest.wins);
+      target.gamesPlayed = Math.max(target.gamesPlayed, guest.gamesPlayed);
+      const mergedFriends = new Set<string>(target.friends);
+      for (const fid of guest.friends) {
+        if (fid && fid !== targetAccountId && fid !== guestAccountId) {
+          mergedFriends.add(fid);
+        }
+      }
+      target.friends = Array.from(mergedFriends);
+    }
+
+    // Re-point any friends and friend requests referencing the old guest ID
+    for (const p of this.profiles.values()) {
+      if (p.friends.includes(guestAccountId)) {
+        p.friends = Array.from(
+          new Set(
+            p.friends
+              .map((fid) => (fid === guestAccountId ? targetAccountId : fid))
+              .filter((fid) => fid !== p.accountId)
+          )
+        );
+      }
+    }
+    for (const req of this.friendRequests.values()) {
+      if (req.fromAccountId === guestAccountId) req.fromAccountId = targetAccountId;
+      if (req.toAccountId === guestAccountId) req.toAccountId = targetAccountId;
+    }
+
+    this.codeToAccount.delete(guest.friendCode.toUpperCase());
+    this.profiles.delete(guestAccountId);
+    this.scheduleSave();
+  }
+
   public registerPresence(args: {
     accountId: string;
+    previousGuestId?: string;
     displayName: string;
     friendCode: string;
     avatar: AvatarConfig;
@@ -117,41 +167,72 @@ export class SocialManager {
     gamesPlayed: number;
     savedFriendIds?: string[];
   }): StoredProfile {
+    let migratedGuest: StoredProfile | undefined;
+    if (
+      args.previousGuestId &&
+      args.previousGuestId.startsWith('guest_') &&
+      !args.accountId.startsWith('guest_') &&
+      args.previousGuestId !== args.accountId
+    ) {
+      migratedGuest = this.profiles.get(args.previousGuestId);
+    }
+
     const existing = this.profiles.get(args.accountId);
     const cleanName = (args.displayName || '').trim().replace(/\s+/g, ' ').slice(0, 24) || 'Player';
-    const nextFriends = new Set<string>(existing?.friends ?? []);
+    const nextFriends = new Set<string>([
+      ...(existing?.friends ?? []),
+      ...(migratedGuest?.friends ?? []),
+    ]);
     for (const fid of args.savedFriendIds ?? []) {
-      if (fid && fid !== args.accountId) nextFriends.add(fid);
+      if (fid && fid !== args.accountId && fid !== args.previousGuestId) nextFriends.add(fid);
     }
+
+    const incomingWins = Math.max(0, Math.round(args.wins || 0));
+    const incomingGames = Math.max(incomingWins, Math.round(args.gamesPlayed || 0));
 
     if (existing) {
       existing.displayName = cleanName;
       existing.outfitColor = args.avatar.outfitColor || existing.outfitColor;
       existing.avatar = { ...DEFAULT_AVATAR, ...args.avatar };
-      existing.wins = Math.max(existing.wins, Math.max(0, Math.round(args.wins || 0)));
-      existing.gamesPlayed = Math.max(existing.gamesPlayed, Math.max(0, Math.round(args.gamesPlayed || 0)));
+      existing.wins = Math.max(existing.wins, migratedGuest?.wins ?? 0, incomingWins);
+      existing.gamesPlayed = Math.max(
+        existing.gamesPlayed,
+        migratedGuest?.gamesPlayed ?? 0,
+        incomingGames,
+        existing.wins
+      );
       existing.friends = Array.from(nextFriends);
       existing.updatedAt = Date.now();
       this.codeToAccount.set(existing.friendCode.toUpperCase(), existing.accountId);
-      this.scheduleSave();
+      if (migratedGuest) {
+        this.migrateGuestProfile(args.previousGuestId, args.accountId);
+      } else {
+        this.scheduleSave();
+      }
       return existing;
     }
 
     const code = this.allocateFriendCode(args.friendCode);
+    const bestWins = Math.max(migratedGuest?.wins ?? 0, incomingWins);
+    const bestGames = Math.max(migratedGuest?.gamesPlayed ?? 0, incomingGames, bestWins);
     const created: StoredProfile = {
       accountId: args.accountId,
       displayName: cleanName,
       friendCode: code,
       outfitColor: args.avatar.outfitColor || '#0EA5E9',
       avatar: { ...DEFAULT_AVATAR, ...args.avatar },
-      wins: Math.max(0, Math.round(args.wins || 0)),
-      gamesPlayed: Math.max(0, Math.round(args.gamesPlayed || 0)),
+      wins: bestWins,
+      gamesPlayed: bestGames,
       friends: Array.from(nextFriends),
       updatedAt: Date.now(),
     };
     this.profiles.set(args.accountId, created);
     this.codeToAccount.set(code.toUpperCase(), args.accountId);
-    this.scheduleSave();
+    if (migratedGuest) {
+      this.migrateGuestProfile(args.previousGuestId, args.accountId);
+    } else {
+      this.scheduleSave();
+    }
     return created;
   }
 
@@ -352,13 +433,14 @@ export class SocialManager {
     }
   }
 
-  public getLeaderboard(liveClients: Iterable<LivePresenceMeta>, getRoom: (code: string) => RoomState | undefined): LeaderboardEntry[] {
+  public getLeaderboard(liveClients: Iterable<LivePresenceMeta>, _getRoom: (code: string) => RoomState | undefined): LeaderboardEntry[] {
     const onlineIds = new Set<string>();
     for (const c of liveClients) {
       if (c.accountId) onlineIds.add(c.accountId);
     }
 
     return Array.from(this.profiles.values())
+      .filter((p) => p.wins > 0 || p.gamesPlayed > 0)
       .map((p) => ({
         accountId: p.accountId,
         displayName: p.displayName,

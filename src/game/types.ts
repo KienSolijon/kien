@@ -15,11 +15,41 @@ export interface BoardLink {
 }
 
 export type Hairstyle = 'spiky' | 'bob' | 'mohawk' | 'ponytail' | 'curly' | 'crown_cut';
-export type OutfitStyle = 'mecha' | 'explorer' | 'royal' | 'tracksuit' | 'pirate' | 'astronaut' | 'wizard';
-export type HatStyle = 'none' | 'helmet' | 'cap' | 'crown' | 'tophat' | 'headband' | 'wizard_hat';
+export type OutfitStyle =
+  | 'mecha'
+  | 'astronaut'
+  | 'dino'
+  | 'shadow'
+  | 'cyber'
+  | 'explorer'
+  | 'tiger'
+  | 'knight'
+  | 'diver'
+  | 'steampunk'
+  | 'royal'
+  | 'tracksuit'
+  | 'pirate'
+  | 'wizard';
+export type HatStyle =
+  | 'none'
+  | 'helmet'
+  | 'astro_helmet'
+  | 'dino_hood'
+  | 'ninja_hood'
+  | 'cyber_helmet'
+  | 'safari_hat'
+  | 'tiger_hood'
+  | 'knight_helm'
+  | 'diver_mask'
+  | 'aviator_hat'
+  | 'cap'
+  | 'crown'
+  | 'tophat'
+  | 'headband'
+  | 'wizard_hat';
 export type GlassesStyle = 'none' | 'round' | 'shades' | 'visor' | 'monocle';
-export type AccessoryStyle = 'none' | 'backpack' | 'cape' | 'scarf' | 'wings';
-export type ShoeStyle = 'sneakers' | 'boots' | 'loafers' | 'rocket_boots';
+export type AccessoryStyle = 'none' | 'backpack' | 'cape' | 'scarf' | 'wings' | 'katana' | 'scuba_tank';
+export type ShoeStyle = 'sneakers' | 'boots' | 'loafers' | 'rocket_boots' | 'flippers';
 export type EmoteType = 'wave' | 'cheer' | 'laugh' | 'flex';
 export type VictoryDanceType = 'spin_jump' | 'disco' | 'flip' | 'royal_bow';
 
@@ -54,7 +84,22 @@ export const DEFAULT_AVATAR: AvatarConfig = {
 export const AVATAR_PALETTE_SWATCHES = {
   hairColors: ['#1C1917', '#5C3A21', '#D97706', '#FACC15', '#DC2626', '#EC4899', '#6366F1', '#E2E8F0'],
   skinTones: ['#FFDFC4', '#F1C27D', '#E0AC69', '#C68642', '#8D5524', '#5C3317'],
-  outfitColors: ['#38BDF8', '#0EA5E9', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#334155'],
+  outfitColors: [
+    '#38BDF8',
+    '#F8FAFC',
+    '#84CC16',
+    '#1E293B',
+    '#EC4899',
+    '#C2B280',
+    '#F97316',
+    '#94A3B8',
+    '#0D9488',
+    '#78350F',
+    '#10B981',
+    '#F59E0B',
+    '#EF4444',
+    '#8B5CF6',
+  ],
 };
 
 export const PLAYER_COLORS = [
@@ -306,6 +351,7 @@ export type ClientToServerMessage =
   | {
       type: 'register_presence';
       accountId: string;
+      previousGuestId?: string;
       displayName: string;
       friendCode: string;
       avatar: AvatarConfig;

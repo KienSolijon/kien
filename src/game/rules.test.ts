@@ -9,6 +9,7 @@ import {
 import { generateRandomBoardLayout, tileToGrid, tileToWorld3D } from './boardData.ts';
 import { generateWildCardChoices, WILD_CARD_CATALOG } from './wildCards.ts';
 import {
+  AVATAR_SKIN_PRESETS,
   countPurchasedSkins,
   getLockedItemsInAvatar,
   getOwnedCatalogItems,
@@ -288,6 +289,30 @@ test('Skin shop supports coin purchases from 1000-coin wins and blocks real-mone
   assert.equal(ownedAfter.some((i) => i.id === 'pirate'), true);
   assert.equal(shopAfter.some((i) => i.id === 'pirate'), false);
   assert.equal(countPurchasedSkins(bought.unlockedSkins), 1);
+});
+
+test('All 10 character skin presets are available and unlocked for free', () => {
+  assert.equal(AVATAR_SKIN_PRESETS.length, 10);
+  const expectedIds = [
+    'classic',
+    'astro',
+    'dino',
+    'shadow',
+    'cyber',
+    'explorer',
+    'tiger',
+    'knight',
+    'diver',
+    'steampunk',
+  ];
+  assert.deepEqual(
+    AVATAR_SKIN_PRESETS.map((p) => p.id),
+    expectedIds
+  );
+  for (const preset of AVATAR_SKIN_PRESETS) {
+    const candidate = { ...DEFAULT_AVATAR, ...preset.patch };
+    assert.deepEqual(getLockedItemsInAvatar(candidate, []), []);
+  }
 });
 
 test('generateRandomBoardLayout produces disjoint snakes, ladders, and mode wild tiles', () => {

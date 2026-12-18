@@ -296,16 +296,37 @@ export async function loadOrCreateUserProfile(
     const snap = await getDoc(docRef);
     if (snap.exists()) {
       const data = snap.data();
+      const mergedWins = Math.max(local.wins, Number(data.wins || 0));
+      const mergedGames = Math.max(local.gamesPlayed, Number(data.gamesPlayed || 0), mergedWins);
+      const mergedCoins = Math.max(local.coins, Number(data.coins || 0));
+      const remoteSkins = sanitizeUnlockedSkins(data.unlockedSkins);
+      const mergedSkins = Array.from(new Set([...local.unlockedSkins, ...remoteSkins]));
+      const mergedName = sanitizeDisplayName(String(data.displayName || user.displayName || 'Player'));
+      const mergedAvatar = sanitizeAvatar((data.avatar || fallbackAvatar) as Partial<AvatarConfig>);
+
+      if (
+        mergedWins > Number(data.wins || 0) ||
+        mergedGames > Number(data.gamesPlayed || 0) ||
+        mergedCoins > Number(data.coins || 0) ||
+        mergedSkins.length > remoteSkins.length
+      ) {
+        await updateDoc(docRef, {
+          wins: mergedWins,
+          gamesPlayed: mergedGames,
+          coins: mergedCoins,
+          unlockedSkins: mergedSkins,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
       return {
         uid: user.uid,
-        displayName: sanitizeDisplayName(String(data.displayName || user.displayName || 'Player')),
-        avatar: sanitizeAvatar((data.avatar || fallbackAvatar) as Partial<AvatarConfig>),
-        wins: Math.max(local.wins, Number(data.wins || 0)),
-        gamesPlayed: Math.max(local.gamesPlayed, Number(data.gamesPlayed || 0)),
-        coins: Math.max(local.coins, Number(data.coins || 0)),
-        unlockedSkins: Array.from(
-          new Set([...local.unlockedSkins, ...sanitizeUnlockedSkins(data.unlockedSkins)])
-        ),
+        displayName: mergedName,
+        avatar: mergedAvatar,
+        wins: mergedWins,
+        gamesPlayed: mergedGames,
+        coins: mergedCoins,
+        unlockedSkins: mergedSkins,
       };
     }
 
@@ -400,21 +421,45 @@ export async function recordMatchHistory(
   record: MatchHistoryRecord,
   won: boolean,
   currentProfile: UserProfileData | null,
-  coinsEarned = 0
+  coinsEarned = 0,
+  totalsOverride?: { wins?: number; gamesPlayed?: number; coins?: number }
 ): Promise<{ wins: number; gamesPlayed: number; coins: number }> {
   const userRef = doc(db, 'users', user.uid);
   const matchRef = doc(db, 'users', user.uid, 'matches', record.matchId);
   const path = `users/${user.uid}/matches/${record.matchId}`;
   try {
-    const wins = (currentProfile?.wins ?? 0) + (won ? 1 : 0);
-    const gamesPlayed = (currentProfile?.gamesPlayed ?? 0) + 1;
-    const coins = (currentProfile?.coins ?? 0) + Math.max(0, Math.round(coinsEarned));
-    await updateDoc(userRef, {
-      wins,
-      gamesPlayed,
-      coins,
-      updatedAt: serverTimestamp(),
-    });
+    const snap = await getDoc(userRef);
+    const local = loadLocalProfile();
+    const remote = snap.exists() ? snap.data() : null;
+    const baseWins = Math.max(Number(remote?.wins ?? 0), currentProfile?.wins ?? 0);
+    const baseGames = Math.max(Number(remote?.gamesPlayed ?? 0), currentProfile?.gamesPlayed ?? 0);
+    const baseCoins = Math.max(Number(remote?.coins ?? 0), currentProfile?.coins ?? 0);
+
+    const wins = Math.max(baseWins + (won ? 1 : 0), totalsOverride?.wins ?? 0);
+    const gamesPlayed = Math.max(baseGames + 1, totalsOverride?.gamesPlayed ?? 0, wins);
+    const coins = Math.max(baseCoins + Math.max(0, Math.round(coinsEarned)), totalsOverride?.coins ?? 0);
+
+    if (!snap.exists()) {
+      await setDoc(userRef, {
+        uid: user.uid,
+        displayName: sanitizeDisplayName(currentProfile?.displayName || local.displayName || user.displayName || 'Player'),
+        avatar: sanitizeAvatar(currentProfile?.avatar ?? local.avatar),
+        wins,
+        gamesPlayed,
+        coins,
+        unlockedSkins: currentProfile?.unlockedSkins ?? local.unlockedSkins,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(userRef, {
+        wins,
+        gamesPlayed,
+        coins,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     await setDoc(matchRef, {
       matchId: record.matchId,
       ownerId: user.uid,

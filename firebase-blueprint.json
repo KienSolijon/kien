@@ -21,7 +21,22 @@
         },
         "outfit": {
           "type": "string",
-          "enum": ["explorer", "royal", "tracksuit", "pirate", "astronaut", "wizard"]
+          "enum": [
+            "mecha",
+            "astronaut",
+            "dino",
+            "shadow",
+            "cyber",
+            "explorer",
+            "tiger",
+            "knight",
+            "diver",
+            "steampunk",
+            "royal",
+            "tracksuit",
+            "pirate",
+            "wizard"
+          ]
         },
         "outfitColor": {
           "type": "string",
@@ -30,7 +45,24 @@
         },
         "hat": {
           "type": "string",
-          "enum": ["none", "cap", "crown", "tophat", "headband", "wizard_hat"]
+          "enum": [
+            "none",
+            "helmet",
+            "astro_helmet",
+            "dino_hood",
+            "ninja_hood",
+            "cyber_helmet",
+            "safari_hat",
+            "tiger_hood",
+            "knight_helm",
+            "diver_mask",
+            "aviator_hat",
+            "cap",
+            "crown",
+            "tophat",
+            "headband",
+            "wizard_hat"
+          ]
         },
         "glasses": {
           "type": "string",
@@ -38,11 +70,11 @@
         },
         "accessory": {
           "type": "string",
-          "enum": ["none", "backpack", "cape", "scarf", "wings"]
+          "enum": ["none", "backpack", "cape", "scarf", "wings", "katana", "scuba_tank"]
         },
         "shoes": {
           "type": "string",
-          "enum": ["sneakers", "boots", "loafers", "rocket_boots"]
+          "enum": ["sneakers", "boots", "loafers", "rocket_boots", "flippers"]
         },
         "emote": {
           "type": "string",
@@ -90,6 +122,15 @@
         },
         "gamesPlayed": {
           "type": "integer"
+        },
+        "coins": {
+          "type": "integer"
+        },
+        "unlockedSkins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "createdAt": {
           "type": "string",

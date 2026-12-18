@@ -46,12 +46,19 @@ service cloud.firestore {
         && avatar.hairstyle in ['spiky', 'bob', 'mohawk', 'ponytail', 'curly', 'crown_cut']
         && isHexColor(avatar.hairColor)
         && isHexColor(avatar.skinTone)
-        && avatar.outfit in ['explorer', 'royal', 'tracksuit', 'pirate', 'astronaut', 'wizard']
+        && avatar.outfit in [
+          'mecha', 'astronaut', 'dino', 'shadow', 'cyber', 'explorer',
+          'tiger', 'knight', 'diver', 'steampunk', 'royal', 'tracksuit', 'pirate', 'wizard'
+        ]
         && isHexColor(avatar.outfitColor)
-        && avatar.hat in ['none', 'cap', 'crown', 'tophat', 'headband', 'wizard_hat']
+        && avatar.hat in [
+          'none', 'helmet', 'astro_helmet', 'dino_hood', 'ninja_hood', 'cyber_helmet',
+          'safari_hat', 'tiger_hood', 'knight_helm', 'diver_mask', 'aviator_hat',
+          'cap', 'crown', 'tophat', 'headband', 'wizard_hat'
+        ]
         && avatar.glasses in ['none', 'round', 'shades', 'visor', 'monocle']
-        && avatar.accessory in ['none', 'backpack', 'cape', 'scarf', 'wings']
-        && avatar.shoes in ['sneakers', 'boots', 'loafers', 'rocket_boots']
+        && avatar.accessory in ['none', 'backpack', 'cape', 'scarf', 'wings', 'katana', 'scuba_tank']
+        && avatar.shoes in ['sneakers', 'boots', 'loafers', 'rocket_boots', 'flippers']
         && avatar.emote in ['wave', 'cheer', 'laugh', 'flex']
         && avatar.victoryDance in ['spin_jump', 'disco', 'flip', 'royal_bow'];
     }

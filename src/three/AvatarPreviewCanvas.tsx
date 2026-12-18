@@ -27,6 +27,9 @@ export function AvatarPreviewCanvas({ avatar, previewAnim, onReady }: AvatarPrev
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
+    pedestalMat: THREE.MeshPhysicalMaterial;
+    pedestalBaseMat: THREE.MeshPhysicalMaterial;
+    glowRingMat: THREE.MeshStandardMaterial;
     rig: CharacterRig;
     shadowTex: THREE.CanvasTexture;
     elapsed: number;
@@ -84,25 +87,26 @@ export function AvatarPreviewCanvas({ avatar, previewAnim, onReady }: AvatarPrev
     rim.position.set(2.6, 2.5, -2.6);
     scene.add(hemi, key, rim);
 
-    // Sleek Glowing Cyan-Rimmed Circular Toy Pedestal
+    // Sleek Glowing Rimmed Circular Toy Pedestal tinted to character theme
     const pedestalGroup = new THREE.Group();
+    const baseTheme = new THREE.Color(avatarRef.current.outfitColor || '#38BDF8');
     const pedestalMat = new THREE.MeshPhysicalMaterial({
-      color: '#60A5FA',
+      color: baseTheme.clone().lerp(new THREE.Color('#E2E8F0'), 0.25),
       roughness: 0.28,
       metalness: 0.14,
       clearcoat: 0.35,
       clearcoatRoughness: 0.25,
     });
     const pedestalBaseMat = new THREE.MeshPhysicalMaterial({
-      color: '#38BDF8',
+      color: baseTheme,
       roughness: 0.32,
       metalness: 0.18,
       clearcoat: 0.28,
     });
     const glowRingMat = new THREE.MeshStandardMaterial({
-      color: '#E0F2FE',
-      emissive: '#38BDF8',
-      emissiveIntensity: 1.45,
+      color: '#F8FAFC',
+      emissive: baseTheme.clone().lerp(new THREE.Color('#38BDF8'), 0.35),
+      emissiveIntensity: 1.35,
       roughness: 0.15,
       metalness: 0.1,
     });
@@ -127,6 +131,9 @@ export function AvatarPreviewCanvas({ avatar, previewAnim, onReady }: AvatarPrev
       scene,
       camera,
       renderer,
+      pedestalMat,
+      pedestalBaseMat,
+      glowRingMat,
       rig,
       shadowTex,
       elapsed: 0,
@@ -227,6 +234,11 @@ export function AvatarPreviewCanvas({ avatar, previewAnim, onReady }: AvatarPrev
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
+    const nextColor = new THREE.Color(avatar.outfitColor || '#38BDF8');
+    ctx.pedestalMat.color.copy(nextColor).lerp(new THREE.Color('#E2E8F0'), 0.25);
+    ctx.pedestalBaseMat.color.copy(nextColor);
+    ctx.glowRingMat.emissive.copy(nextColor).lerp(new THREE.Color('#38BDF8'), 0.35);
+
     ctx.scene.remove(ctx.rig.root);
     disposeCharacterRig(ctx.rig);
     const nextRig = buildCharacterRig(avatar, ctx.shadowTex, false);

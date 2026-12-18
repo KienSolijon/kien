@@ -118,7 +118,7 @@ export function LeaderboardModal({
                       <div className="col-span-2 flex items-center gap-1.5 font-mono-num font-extrabold">
                         <span
                           className={`inline-flex items-center justify-center gap-0.5 min-w-7 h-7 px-1.5 rounded-lg text-xs ${
-                            idx === 0
+                            idx === 0 && entry.wins > 0
                               ? 'bg-amber-400 text-slate-950'
                               : idx === 1
                               ? 'bg-slate-300 text-slate-900'
@@ -127,7 +127,7 @@ export function LeaderboardModal({
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          {idx === 0 && <Crown className="w-3.5 h-3.5 shrink-0" />}
+                          {idx === 0 && entry.wins > 0 && <Crown className="w-3.5 h-3.5 shrink-0" />}
                           <span>#{idx + 1}</span>
                         </span>
                       </div>
